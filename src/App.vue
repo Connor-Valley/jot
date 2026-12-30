@@ -19,6 +19,7 @@ const counts = ref<Partial<Record<View, number>>>({});
 const selected = ref<Item | null>(null);
 const newTitle = ref("");
 const error = ref("");
+const notice = ref("");
 const loaded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
 
@@ -64,6 +65,7 @@ function show(next: View) {
   items.value = [];
   loaded.value = false;
   selected.value = null;
+  notice.value = "";
   refresh();
 }
 
@@ -196,9 +198,10 @@ function onKeydown(e: KeyboardEvent) {
   e.preventDefault();
 }
 
-/** Opened from a notification. An alarm also selects its item. */
-function showToday(itemId: number | null) {
+/** Opened from a notification or the menu bar. An alarm also selects its item. */
+function showToday(itemId: number | null, message: string | null) {
   show("today");
+  notice.value = message ?? "";
   run(async () => {
     await load();
     await select(items.value.find((i) => i.id === itemId));
@@ -214,8 +217,10 @@ onMounted(() => {
   listeners = [
     // Sent when quick capture saves an item.
     listen("items-changed", refresh),
-    // Sent when a notification is clicked.
-    listen<{ itemId: number | null }>("show-today", (e) => showToday(e.payload.itemId)),
+    // Sent when a notification or Show Digest Now is clicked.
+    listen<{ itemId: number | null; notice: string | null }>("show-today", (e) =>
+      showToday(e.payload.itemId, e.payload.notice),
+    ),
   ];
 });
 onUnmounted(() => {
@@ -249,6 +254,9 @@ onUnmounted(() => {
           :placeholder="view === 'upcoming' ? 'Add for tomorrow' : `Add to ${current.label}`"
         />
       </form>
+      <p v-if="notice" class="notice" role="status">
+        {{ notice }} <button type="button" @click="notice = ''">Dismiss</button>
+      </p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <div class="list">

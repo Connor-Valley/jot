@@ -38,11 +38,12 @@ struct Due {
     alarms: Vec<Alarm>,
 }
 
-/// Tells the main window what a clicked notification was about.
+/// Sends the main window to Today, with an item to select or a message to show.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ShowToday {
     item_id: Option<i64>,
+    notice: Option<String>,
 }
 
 pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -65,12 +66,30 @@ pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Shows the digest right away, whatever the time.
+/// Shows the digest right away, whatever the time. macOS doesn't say whether a
+/// notification appeared, so Jot also opens with the digest and what to check.
 pub fn show_digest(app: &AppHandle) {
-    match today_count(app) {
-        Ok(count) => notify(app, DIGEST_ID, "Jot", &digest_text(count)),
-        Err(e) => eprintln!("couldn't show the digest: {e}"),
-    }
+    let app = app.clone();
+    thread::spawn(move || {
+        let notice = match today_count(&app) {
+            Ok(count) => {
+                let text = digest_text(count);
+                notify(&app, DIGEST_ID, "Jot", &text);
+                if cfg!(debug_assertions) {
+                    format!("{text} This is the dev version, which doesn't send notifications.")
+                } else {
+                    // macOS hides notifications from the app in front, so give this one time.
+                    thread::sleep(Duration::from_secs(5));
+                    format!(
+                        "{text} If you didn't get a notification, check that Jot is allowed \
+                         in System Settings > Notifications."
+                    )
+                }
+            }
+            Err(e) => format!("Couldn't show the digest: {e}"),
+        };
+        show_today(&app, None, Some(notice));
+    });
 }
 
 fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
@@ -191,9 +210,12 @@ fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {
 
 /// Opens Today, with the alarm's item selected if there is one.
 fn open(app: &AppHandle, id: i32) {
-    let item_id = (id != DIGEST_ID).then_some(i64::from(id));
+    show_today(app, (id != DIGEST_ID).then_some(i64::from(id)), None);
+}
+
+fn show_today(app: &AppHandle, item_id: Option<i64>, notice: Option<String>) {
     capture::report(tray::show_main(app));
-    capture::report(app.emit_to("main", "show-today", ShowToday { item_id }));
+    capture::report(app.emit_to("main", "show-today", ShowToday { item_id, notice }));
 }
 
 #[cfg(test)]
