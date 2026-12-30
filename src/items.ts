@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "inbox" | "today" | "upcoming" | "waiting" | "later" | "notes" | "done";
+export type View = "digest" | "inbox" | "today" | "upcoming" | "waiting" | "later" | "notes" | "done";
 /** The days quick capture can pick. */
 export type Day = "today" | "tomorrow";
 export type Kind = "task" | "note";
@@ -32,6 +32,7 @@ export type ItemEdit = Pick<
 export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
 
 export const VIEWS: { id: View; label: string; empty: string }[] = [
+  { id: "digest", label: "Digest", empty: "Nothing for today, and nothing you're waiting on." },
   { id: "inbox", label: "Inbox", empty: "Inbox is clear." },
   { id: "today", label: "Today", empty: "Nothing for today." },
   { id: "upcoming", label: "Upcoming", empty: "Nothing scheduled." },

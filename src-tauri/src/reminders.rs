@@ -3,7 +3,6 @@
 use std::{fs, path::Path, path::PathBuf, thread, time::Duration};
 
 use rusqlite::{Connection, params};
-use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager};
 use tauri_plugin_notification::NotificationExt;
 
@@ -36,18 +35,13 @@ struct Due {
     alarms: Vec<Alarm>,
 }
 
-/// Sends the main window to Today, with an item to select if an alarm was clicked.
-#[derive(Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-struct ShowToday {
-    item_id: Option<i64>,
-}
-
 pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     app.notification().on_action(move |action| {
         // An alarm's notification has its item's id.
-        show_today(&handle, action.notification().map(|n| n.id().into()));
+        let id = action.notification().map(|n| n.id());
+        capture::report(tray::show_main(&handle));
+        capture::report(handle.emit_to("main", "alarm-clicked", id));
     })?;
 
     let file = app.path().app_data_dir()?.join(LAST_CHECK_FILE);
@@ -65,10 +59,10 @@ pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Opens Jot on Today from anywhere. An open capture box is put away with its draft.
+/// Opens Jot on the digest from anywhere. An open capture box is put away with its draft.
 pub fn show_digest(app: &AppHandle) {
     capture::report(capture::put_away(app));
-    show_today(app, None);
+    open_digest(app);
 }
 
 fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
@@ -100,7 +94,7 @@ fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
             while matches!(capture::is_open(&app), Ok(true)) {
                 thread::sleep(Duration::from_secs(1));
             }
-            show_today(&app, None);
+            open_digest(&app);
         });
     }
     if !due.alarms.is_empty() {
@@ -188,9 +182,9 @@ fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {
     }
 }
 
-fn show_today(app: &AppHandle, item_id: Option<i64>) {
+fn open_digest(app: &AppHandle) {
     capture::report(tray::show_main(app));
-    capture::report(app.emit_to("main", "show-today", ShowToday { item_id }));
+    capture::report(app.emit_to("main", "show-digest", ()));
 }
 
 #[cfg(test)]

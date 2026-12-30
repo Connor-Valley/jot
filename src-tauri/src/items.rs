@@ -43,6 +43,7 @@ pub struct ItemEdit {
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
+    Digest,
     Inbox,
     Today,
     Upcoming,
@@ -94,6 +95,9 @@ pub struct ViewCounts {
 impl View {
     fn filter(self) -> String {
         match self {
+            View::Digest => {
+                format!("status = 'open' AND (ifnull(show_on <= {TODAY}, 0) OR waiting)")
+            }
             // Notes can't be completed, so they'd never leave the inbox.
             View::Inbox => "status = 'open' AND kind = 'task' AND show_on IS NULL \
                  AND NOT waiting AND NOT later"
@@ -109,6 +113,11 @@ impl View {
 
     fn order(self) -> &'static str {
         match self {
+            // Overdue, then today, then whatever else is waiting.
+            View::Digest => {
+                "CASE WHEN overdue THEN 0 WHEN show_on <= date('now', 'localtime') THEN 1 ELSE 2 END,
+                 ifnull(show_on, '9999'), id"
+            }
             View::Today | View::Upcoming => "show_on, id",
             View::Done => "completed_at DESC, id DESC",
             _ => "id DESC",
@@ -446,6 +455,40 @@ mod tests {
         assert!(late.overdue);
         assert_eq!(titles(&conn, View::Today), ["late", "today"]);
         assert!(!set_done(&conn, late.id, true).unwrap().overdue);
+    }
+
+    #[test]
+    fn digest_lists_overdue_then_today_then_waiting() {
+        let conn = db();
+        let add = |title: &str, show_on: Option<String>, waiting: bool| {
+            let item = create(&conn, title, View::Inbox).unwrap();
+            let edit = ItemEdit {
+                show_on,
+                waiting,
+                ..edit(&item)
+            };
+            update(&conn, item.id, edit).unwrap()
+        };
+        add("waiting", None, true);
+        add("waiting later", Some(day(&conn, "+3 days")), true);
+        add("today and waiting", Some(day(&conn, "+0 days")), true);
+        add("today", Some(day(&conn, "+0 days")), false);
+        add("overdue", Some(day(&conn, "-1 day")), false);
+        add("inbox", None, false);
+        add("upcoming", Some(day(&conn, "+1 day")), false);
+        let done = add("done", None, true);
+        set_done(&conn, done.id, true).unwrap();
+
+        assert_eq!(
+            titles(&conn, View::Digest),
+            [
+                "overdue",
+                "today and waiting",
+                "today",
+                "waiting later",
+                "waiting"
+            ]
+        );
     }
 
     #[test]

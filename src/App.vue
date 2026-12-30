@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import ItemDetail from "./ItemDetail.vue";
 import {
   api,
+  dateIn,
   dayLabel,
   timeLabel,
   VIEWS,
@@ -25,7 +26,18 @@ const detail = ref<InstanceType<typeof ItemDetail>>();
 
 const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
 
+const longDate = () =>
+  new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+
 const groups = computed(() => {
+  if (view.value === "digest") {
+    const isToday = (i: Item) => !i.overdue && !!i.showOn && i.showOn <= dateIn(0);
+    return [
+      { label: "Overdue", items: items.value.filter((i) => i.overdue) },
+      { label: "Today", items: items.value.filter(isToday) },
+      { label: "Waiting", items: items.value.filter((i) => !i.overdue && !isToday(i)) },
+    ].filter((group) => group.items.length);
+  }
   if (view.value !== "upcoming") return [{ label: "", items: items.value }];
   const byDate = new Map<string, Item[]>();
   for (const item of items.value) {
@@ -197,13 +209,17 @@ function onKeydown(e: KeyboardEvent) {
   e.preventDefault();
 }
 
-/** Opened by the digest or a clicked alarm, which also selects its item. */
-function showToday(itemId: number | null) {
-  show("today");
-  if (itemId !== null) notice.value = "";
+function showDigest() {
+  show("digest");
   // Jot may come forward while someone types elsewhere, so stray keys must not change anything.
   selected.value = null;
   (document.activeElement as HTMLElement | null)?.blur();
+  refresh();
+}
+
+function showAlarm(itemId: number | null) {
+  show("today");
+  notice.value = "";
   run(async () => {
     await load();
     await select(items.value.find((i) => i.id === itemId));
@@ -219,7 +235,8 @@ onMounted(() => {
   listeners = [
     // Sent when quick capture saves an item.
     listen("items-changed", refresh),
-    listen<{ itemId: number | null }>("show-today", (e) => showToday(e.payload.itemId)),
+    listen("show-digest", showDigest),
+    listen<number | null>("alarm-clicked", (e) => showAlarm(e.payload)),
     listen<string[]>("alarms-rang", (e) => {
       notice.value = `Alarm: ${e.payload.join(", ")}`;
     }),
@@ -249,7 +266,8 @@ onUnmounted(() => {
 
     <main>
       <h1>{{ current.label }}</h1>
-      <form v-if="view !== 'done'" @submit.prevent="add">
+      <p v-if="view === 'digest'" class="date">{{ longDate() }}</p>
+      <form v-if="view !== 'done' && view !== 'digest'" @submit.prevent="add">
         <input
           v-model="newTitle"
           :aria-label="`Add to ${current.label}`"
@@ -282,13 +300,21 @@ onUnmounted(() => {
                 </span>
                 <span v-if="item.alarmTime" class="meta">Alarm {{ timeLabel(item.alarmTime) }}</span>
                 <span v-if="item.overdue" class="meta overdue">Overdue from {{ dayLabel(item.showOn!) }}</span>
-                <span v-else-if="item.showOn && view !== 'upcoming' && view !== 'today'" class="meta">
+                <span v-else-if="item.showOn && !['upcoming', 'today'].includes(view) && group.label !== 'Today'" class="meta">
                   {{ dayLabel(item.showOn) }}
                 </span>
               </button>
             </li>
           </ul>
         </section>
+        <button
+          v-if="view === 'digest' && counts.inbox"
+          type="button"
+          class="inbox-link"
+          @click="show('inbox')"
+        >
+          {{ counts.inbox }} {{ counts.inbox === 1 ? "item" : "items" }} in Inbox without a date
+        </button>
       </div>
     </main>
 
