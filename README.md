@@ -1,20 +1,112 @@
+<div align="center">
+
+<img src="src-tauri/icons/128x128@2x.png" width="128" alt="Jot's icon, a black cat on pink">
+
 # Jot
 
-A fast, personal capture-and-follow-up app for macOS. Dump quick notes and to-dos during meetings, and have them come back on the right day. Everything stays on your Mac.
+**Jot things down mid-meeting. Get them back on the right day.**
 
-## Download
+A small, fast notes and to-do app for macOS.
 
-**[Download the latest version](https://github.com/Connor-Valley/jot/releases/latest)**, then follow the [install steps](docs/DOWNLOAD.md). Your Mac blocks Jot the first time you open it, and the steps show how to allow it.
+[Download](https://github.com/Connor-Valley/jot/releases/latest) · [Features](#features) · [Install](#install) · [Shortcuts](#keyboard-shortcuts)
 
-## Development
+</div>
 
-Built with Tauri 2, Rust, Vue 3 and SQLite. You need Rust, Node and pnpm.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/main-dark.png">
+  <img src="docs/images/main-light.png" alt="Jot's main window: views on the left, today's items in the middle, and the selected item's notes on the right">
+</picture>
+
+## Features
+
+- **Quick capture:** press `Cmd+Shift+J` in almost any app, type, and press Enter. You're back to what you were doing.
+- **Things come back on their day:** give an item a date and it stays out of the way until then. Unfinished items stay in Today until you deal with them.
+- **Morning digest:** at 9:00, Jot opens a summary of what's overdue, what's for today and what you're waiting on.
+- **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
+- **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted.
+- **Optional alarms:** for the few things that need an exact time.
+- **Menu bar icon:** shows how many items are left today.
+- **Private:** no account and no sync. Your notes stay on your Mac.
+
+<div align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/capture-dark.png">
+  <img src="docs/images/capture-light.png" width="560" alt="The quick capture window, with a title, two lines of notes, and a choice of Inbox, Today or Tomorrow">
+</picture>
+</div>
+
+## Install
+
+Jot runs on Macs with Apple or Intel chips. You don't need a GitHub account.
+
+1. Download the `.dmg` file from the [latest release](https://github.com/Connor-Valley/jot/releases/latest).
+2. Open it and drag Jot onto the Applications folder.
+3. Open Jot from Applications. **Your Mac will block it the first time**, because Jot isn't registered with Apple. Click **Done**.
+4. Go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about Jot.
+
+The [install guide](docs/DOWNLOAD.md) explains each step in more detail, and how to update. Jot doesn't update itself.
+
+## Keyboard shortcuts
+
+From any app:
+
+| Keys | What it does |
+|---|---|
+| `Cmd+Shift+J` | Open or hide quick capture |
+| `Cmd+Shift+U` | Open the digest |
+
+In quick capture:
+
+| Keys | What it does |
+|---|---|
+| `Enter` | Save |
+| `Shift+Enter` | Add notes, then new lines |
+| `Cmd+1` / `Cmd+2` / `Cmd+3` | Choose Inbox / Today / Tomorrow |
+| `Escape` | Discard |
+
+In the main window, with an item selected:
+
+| Keys | What it does |
+|---|---|
+| `Up` / `Down` | Move through the list |
+| `T` / `M` | Move to today / tomorrow |
+| `D` | Pick a date |
+| `W` | Mark as waiting, or stop waiting |
+| `L` | Move to Later |
+| `Cmd+Enter` | Complete or reopen |
+| `Cmd+Shift+F` | Expand the item to fill the window, or go back |
+| `Escape` | Leave a text field, so the single-letter keys work again |
+
+## Your data
+
+Everything is in one SQLite database on your Mac, at `~/Library/Application Support/com.connor.jot/jot.db`. To back it up, quit Jot and copy that folder. Updating or deleting the app leaves it alone.
+
+## Good to know
+
+- Closing the window keeps Jot running, so the shortcuts and reminders still work. `Cmd+Q` quits it.
+- Quick capture doesn't appear over full-screen apps.
+- The shortcuts and the digest time can't be changed yet.
+
+## What's next
+
+- Tags, links between items, and search
+- A settings screen, launch at login, and export
+
+## Build from source
+
+You need a Mac with [Rust](https://rustup.rs), [Node](https://nodejs.org), [pnpm](https://pnpm.io/installation) and Xcode's command line tools.
 
 ```bash
+git clone https://github.com/Connor-Valley/jot.git
+cd jot
 pnpm install
 pnpm tauri dev
 ```
 
-- [Build and install it from source](docs/INSTALL.md)
-- [Make a release](docs/RELEASING.md)
-- [Spec](docs/PROPOSAL.md) and [progress](docs/PROGRESS.md)
+The dev version keeps its own notes and adds Option to the two global shortcuts, so it can run next to the installed app. `pnpm build:app` builds the app itself ([more](docs/INSTALL.md)).
+
+Jot is made with [Tauri 2](https://tauri.app), Rust, Vue 3, CodeMirror and SQLite. The [spec](docs/PROPOSAL.md), [progress](docs/PROGRESS.md) and [release steps](docs/RELEASING.md) are in `docs`.
+
+## License
+
+[MIT](LICENSE)
