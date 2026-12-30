@@ -305,6 +305,26 @@ kbd,
   text-overflow: ellipsis;
 }
 
+.alarm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+.alarm input {
+  width: auto;
+  padding: 0;
+  border-radius: 0;
+}
+
+.alarm-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
 .fields kbd + input {
   margin-left: 4px;
 }

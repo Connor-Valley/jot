@@ -172,7 +172,7 @@ function onKeydown(e: KeyboardEvent) {
 
   if (e.key === "Enter" && e.metaKey) {
     // The add field has its own item in progress.
-    if (!item || item.kind === "note" || target.closest("form")) return;
+    if (!item || item.kind === "note" || target.closest("main form")) return;
     e.preventDefault();
     change(item.id, () => api.setDone(item.id, item.status === "open"));
     return;

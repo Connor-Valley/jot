@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, reactive, ref, watch } from "vue";
-import { dateIn, type Item, type ItemEdit } from "./items";
+import { computed, nextTick, reactive, ref, watch } from "vue";
+import { dateIn, timeLabel, type Item, type ItemEdit } from "./items";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
 const props = defineProps<{ item: Item }>();
@@ -17,6 +17,8 @@ const draft = reactive({
   waitingOn: props.item.waitingOn ?? "",
   ...placement(props.item),
 });
+// The time being picked. It only becomes the item's alarm with the Set alarm button.
+const alarmInput = ref(props.item.alarmTime ?? "");
 const confirmingDelete = ref(false);
 const dateInput = ref<HTMLInputElement>();
 const waitingOnInput = ref<HTMLInputElement>();
@@ -37,6 +39,28 @@ watch(
   () => props.item,
   (item) => Object.assign(draft, placement(item)),
 );
+
+watch(
+  () => props.item.alarmTime,
+  (time) => (alarmInput.value = time ?? ""),
+);
+
+/** Whether a time on the item's day is over, so an alarm then would never ring. */
+function hasPassed(time: string) {
+  const now = new Date();
+  const clock = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
+  return `${draft.showOn}T${time}` <= `${dateIn(0)}T${clock}`;
+}
+
+const alarmStatus = computed(() => {
+  if (alarmInput.value !== draft.alarmTime) {
+    if (alarmInput.value && hasPassed(alarmInput.value)) return "That time has already passed.";
+    return draft.alarmTime ? `Not saved. Still set for ${timeLabel(draft.alarmTime)}.` : "";
+  }
+  if (!draft.alarmTime) return "";
+  const label = timeLabel(draft.alarmTime);
+  return hasPassed(draft.alarmTime) ? `Alarm was at ${label}` : `✓ Alarm set for ${label}`;
+});
 
 function save(moved: boolean) {
   emit(
@@ -63,6 +87,7 @@ function setDate(date: string) {
 }
 
 function setAlarm(time: string) {
+  if (time && hasPassed(time)) return;
   draft.alarmTime = time;
   save(true);
 }
@@ -108,13 +133,6 @@ defineExpose({
       <button type="button" @click="setDate(dateIn(0))">Today <kbd>T</kbd></button>
       <button type="button" @click="setDate(dateIn(1))">Tomorrow <kbd>M</kbd></button>
       <button v-if="draft.showOn" type="button" @click="setDate('')">Clear date</button>
-      <label v-if="draft.showOn">
-        Alarm
-        <input v-model="draft.alarmTime" type="time" @change="save(true)" />
-      </label>
-      <button v-if="draft.showOn && draft.alarmTime" type="button" @click="setAlarm('')">
-        Clear alarm
-      </button>
       <label><input v-model="draft.later" type="checkbox" @change="save(true)" /> Later <kbd>L</kbd></label>
       <label><input v-model="draft.waiting" type="checkbox" @change="save(true)" /> Waiting <kbd>W</kbd></label>
       <input
@@ -126,6 +144,21 @@ defineExpose({
         placeholder="Waiting on…"
         @input="save(false)"
       />
+      <form v-if="draft.showOn" class="alarm" @submit.prevent="setAlarm(alarmInput)">
+        <label>
+          Alarm
+          <input v-model="alarmInput" type="time" />
+        </label>
+        <button
+          v-if="alarmInput !== draft.alarmTime || !draft.alarmTime"
+          type="submit"
+          :disabled="!alarmInput || hasPassed(alarmInput)"
+        >
+          {{ draft.alarmTime ? "Save alarm" : "Set alarm" }}
+        </button>
+        <button v-if="draft.alarmTime" type="button" @click="setAlarm('')">Clear alarm</button>
+        <span class="alarm-status" role="status">{{ alarmStatus }}</span>
+      </form>
     </div>
 
     <textarea
