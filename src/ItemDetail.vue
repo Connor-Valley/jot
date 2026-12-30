@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from "vue";
-import type { Item, ItemEdit } from "./items";
+import { dateIn, type Item, type ItemEdit } from "./items";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
 const props = defineProps<{ item: Item }>();
@@ -53,8 +53,8 @@ function leaveTitle() {
   else draft.title = lastTitle;
 }
 
-function clearDate() {
-  draft.showOn = "";
+function setDate(date: string) {
+  draft.showOn = date;
   save(true);
 }
 </script>
@@ -81,7 +81,9 @@ function clearDate() {
         Show on
         <input v-model="draft.showOn" type="date" @change="save(true)" />
       </label>
-      <button v-if="draft.showOn" type="button" @click="clearDate">Clear date</button>
+      <button type="button" @click="setDate(dateIn(0))">Today</button>
+      <button type="button" @click="setDate(dateIn(1))">Tomorrow</button>
+      <button v-if="draft.showOn" type="button" @click="setDate('')">Clear date</button>
       <label><input v-model="draft.later" type="checkbox" @change="save(true)" /> Later</label>
       <label><input v-model="draft.waiting" type="checkbox" @change="save(true)" /> Waiting</label>
       <input
