@@ -18,17 +18,15 @@ const LABEL: &str = "capture";
 const WIDTH: f64 = 560.0;
 const HEIGHT: f64 = 96.0;
 
-/// Cmd+Shift+J opens quick capture and Ctrl+Cmd+J the digest. Dev builds add
-/// Option to both so they can run next to the installed app.
-const DEV_MODIFIER: Modifiers = if cfg!(debug_assertions) {
-    Modifiers::ALT
+/// The hotkeys are these plus a letter. Dev builds add Option so they can run
+/// next to the installed app: Cmd+Shift+J installed, Cmd+Option+Shift+J in dev.
+const HOTKEY_MODIFIERS: Modifiers = if cfg!(debug_assertions) {
+    Modifiers::SUPER.union(Modifiers::SHIFT).union(Modifiers::ALT)
 } else {
-    Modifiers::empty()
+    Modifiers::SUPER.union(Modifiers::SHIFT)
 };
-const CAPTURE_MODIFIERS: Modifiers = Modifiers::SUPER.union(Modifiers::SHIFT).union(DEV_MODIFIER);
-const DIGEST_MODIFIERS: Modifiers = Modifiers::SUPER
-    .union(Modifiers::CONTROL)
-    .union(DEV_MODIFIER);
+const CAPTURE_KEY: Code = Code::KeyJ;
+const DIGEST_KEY: Code = Code::KeyU;
 
 /// Whether the main window had focus when capture opened, so closing capture
 /// can give focus back to whatever the user was in.
@@ -50,8 +48,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .visible(false)
         .build()?;
 
-    let capture_key = Shortcut::new(Some(CAPTURE_MODIFIERS), Code::KeyJ);
-    let digest_key = Shortcut::new(Some(DIGEST_MODIFIERS), Code::KeyJ);
+    let capture_key = Shortcut::new(Some(HOTKEY_MODIFIERS), CAPTURE_KEY);
+    let digest_key = Shortcut::new(Some(HOTKEY_MODIFIERS), DIGEST_KEY);
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(move |app, key, event| {

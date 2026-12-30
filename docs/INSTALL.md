@@ -32,7 +32,7 @@ They can run at the same time and share nothing.
 | | Installed | `pnpm tauri dev` |
 |---|---|---|
 | Quick capture | `Cmd+Shift+J` | `Cmd+Option+Shift+J` |
-| Open the digest | `Ctrl+Cmd+J` | `Ctrl+Cmd+Option+J` |
+| Open the digest | `Cmd+Shift+U` | `Cmd+Option+Shift+U` |
 | Notes | `jot.db` | `jot-dev.db` |
 | Menu bar | checkmark and count | checkmark and "dev" with the count |
 | Main window title | Jot | Jot (dev) |
