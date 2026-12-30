@@ -8,7 +8,7 @@ A fast, personal capture-and-follow-up app for macOS: dump quick notes and to-do
 ## Stack
 
 - Tauri 2, Rust core (`src-tauri/`), Vue 3 + TypeScript + Vite frontend (`src/`), pnpm
-- SQLite through `rusqlite` (bundled). CodeMirror 6 comes in milestone 5.
+- SQLite through `rusqlite` (bundled). Item notes use CodeMirror 6 (`src/editor.ts`).
 - Rust owns all data and business logic. The frontend only calls Tauri commands.
 - Migrations live in `src-tauri/migrations/` and are listed in `src-tauri/src/db.rs`. Never edit one that has been committed; add a new one.
 - Debug builds use `jot-dev.db` and release builds use `jot.db`, both in `~/Library/Application Support/com.connor.jot/`. Never touch `jot.db` during development.

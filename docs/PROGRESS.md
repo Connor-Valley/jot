@@ -2,7 +2,7 @@
 
 **Goal for now:** milestones 5–7, on top of the first usable build that Connor now uses with real notes.
 
-**Where things stand (2026-12-29):** milestones 1–4 are done, tried by Connor and pushed, along with one change after the `milestone-4` tag: items stay open when their date changes. Milestone 5 hasn't been started and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-29):** milestones 1–4 are done, tried by Connor and pushed. Milestone 5 is built and tagged locally, and waits for Connor to try it before it's pushed. Milestone 6 starts only on Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -12,8 +12,8 @@
 - [x] Basic today/tomorrow `show_on` dates (completes the first usable build)
 - [x] Installable app: `pnpm build:app`, steps in [INSTALL.md](INSTALL.md)
 - [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
-- [ ] 5. Editor ← next
-- [ ] 6. Tags, links, search
+- [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
+- [ ] 6. Tags, links, search ← next
 - [ ] 7. Polish
 
 ## Notes
@@ -26,6 +26,10 @@
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
 - Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
 - Dev builds print notifications to the terminal instead of sending them, because the plugin would send them as Terminal and could trigger a permission prompt.
+- The notes editor (`src/editor.ts`) only styles text. Markdown markers stay visible but faded, and nothing rewrites a note on open or save. `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list, `Tab` and `Shift+Tab` indent, `Escape` leaves.
+- Code blocks without a language are highlighted as JSON. JSON pasted outside a block is kept exactly but isn't highlighted. Pasted Windows line endings become plain ones, as in any text field.
+- Indented lines, `---` under a line, and HTML are left as plain text on purpose, so quick notes don't turn into code or headings.
+- Quick capture's notes field is still plain text.
 - Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
