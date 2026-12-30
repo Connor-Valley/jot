@@ -24,6 +24,11 @@
 - Not tested automatically: the physical hotkeys, the menu bar icon, and opening Jot from Applications.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags and the exact-time alarm. Those get their own migrations in milestones 6 and 4, as do item links and full-text search in 6.
+- The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
+
+## Later ideas
+
+- Color schemes to pick from, with an app icon that matches. After the core features are done.
 
 ## Open decisions
 
