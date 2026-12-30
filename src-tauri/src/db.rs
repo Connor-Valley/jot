@@ -78,7 +78,7 @@ mod tests {
         conn.pragma_update(None, "user_version", 1).unwrap();
         conn.execute_batch(
             "INSERT INTO items (title, notes, show_on, waiting, waiting_on)
-             VALUES ('one', 'a\nb', '2026-12-30', 1, 'Luke'), ('two', '', NULL, 0, NULL);",
+             VALUES ('one', 'a\nb', '2026-12-30', 1, 'a reply'), ('two', '', NULL, 0, NULL);",
         )
         .unwrap();
         let rows = |conn: &Connection| -> Vec<String> {

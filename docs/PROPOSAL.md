@@ -13,13 +13,13 @@ What hasn't worked so far:
 How I actually work (observed from a couple weeks of notes):
 
 - Most captures happen **during meetings** and at the **end of the day** to plan tomorrow.
-- Most items are **a task plus context**: a one-line to-do with sub-bullets explaining why, what TJ suggested, how it might be implemented.
+- Most items are **a task plus context**: a one-line to-do with sub-bullets explaining why, what a coworker suggested, how it might be implemented.
 - Some items aren't tasks at all. They're **notes to remember** for an upcoming ticket.
-- Many items are **waiting on something**: "once Luke is back," "once TJ's backfill completes," "once this can be merged."
+- Many items are **waiting on something**: "once a coworker is back," "once the backfill completes," "once this can be merged."
 - I set "reminders" for **9am on a day** just so the item shows up that morning. I don't actually want an alarm. I want it to **appear on that day**.
 - A single master list doesn't work because it mixes now, later, waiting, and reference items.
 - I sometimes paste **JSON blobs or code** I need to keep briefly.
-- I tag work items with **PR status** (e.g. `#pr/review`, `#pr/awaiting-tj`) and link today's notes back to an item from a previous day.
+- I tag work items with **PR status** (e.g. `#pr/review`, `#pr/awaiting-review`) and link today's notes back to an item from a previous day.
 
 ## Core principles
 
@@ -43,7 +43,7 @@ How I actually work (observed from a couple weeks of notes):
 
 ### Items
 - Fields: title, notes (markdown), kind (`task` or `note`), status (`open`/`done`), `show_on` date (optional), waiting flag plus optional "waiting on" text, `later` flag, tags, created/updated/completed timestamps.
-- `note` items have no checkbox. They're for context to remember, such as TJ's thoughts on an upcoming ticket.
+- `note` items have no checkbox. They're for context to remember, such as a coworker's thoughts on an upcoming ticket.
 - Checklists inside an item's notes using markdown `- [ ]` (no nested item hierarchy in v1).
 - Optional exact-time alarm on an item (rarely used; off by default).
 
