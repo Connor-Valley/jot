@@ -6,9 +6,9 @@
 
 - [x] 1. Scaffold: app runs, SQLite set up with the first migration (tag `milestone-1`)
 - [x] 2. Items and views: create, edit, complete and delete items; all sidebar views except tags (tag `milestone-2`)
-- [ ] 3. Capture ← next
-- [ ] Basic today/tomorrow `show_on` dates (completes the first usable build)
-- [ ] 4. Scheduling (the rest)
+- [x] 3. Capture: global hotkey, floating capture window, menu bar icon (tag `milestone-3`)
+- [x] Basic today/tomorrow `show_on` dates (completes the first usable build)
+- [ ] 4. Scheduling (the rest) ← next
 - [ ] 5. Editor
 - [ ] 6. Tags, links, search
 - [ ] 7. Polish
@@ -16,7 +16,10 @@
 ## Notes
 
 - Typing in a view creates the item there: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type.
-- The item editor has plain fields for the date, waiting and later. The today/tomorrow buttons, keyboard shortcuts and digest are still to come.
+- The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons. Keyboard shortcuts and the digest are still to come.
+- Quick capture is `Cmd+Shift+J`, set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
+- Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
+- Not tested automatically: the physical hotkey, the menu bar icon, and capture over a full-screen app. If capture doesn't show over full-screen apps, it probably needs an NSPanel, which means a new dependency to approve.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags and the exact-time alarm. Those get their own migrations in milestones 6 and 4, as do item links and full-text search in 6.
 

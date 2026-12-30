@@ -28,6 +28,7 @@ If `cargo` isn't found, run `. ~/.cargo/env` first.
 - **Never push until Connor has tried the milestone and OKs the push.**
 - If work has to overlap, each agent uses its own branch and worktree, brings in the latest `main`, checks the app still runs, then merges into local `main`. Only raise conflicts that need a decision.
 - Leave uncommitted changes you didn't make alone, and ask about them.
+- Don't test with anything that triggers macOS permission prompts (screen recording, accessibility, controlling other apps). Use `cargo test`, a scripted run inside the app against a separate test database, or the frontend in a browser with sample data. Whatever that can't cover goes on Connor's list of things to try, marked as untested.
 - Check the current Tauri 2 docs before using a plugin or API.
 - Ask before adding dependencies outside the stack or changing the data model.
 - To finish a milestone: verify with `pnpm tauri dev`, update `docs/PROGRESS.md`, commit, tag it locally (`milestone-1`, `milestone-2`, ...), and give Connor a short list of things to try.
