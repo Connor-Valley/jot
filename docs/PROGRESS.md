@@ -1,8 +1,8 @@
 # Progress
 
-**Goal for now:** milestones 5–7, on top of the first usable build that Connor now uses with real notes.
+**Goal for now:** milestones 6–7, on top of the first usable build that Connor now uses with real notes.
 
-**Where things stand (2026-12-29):** milestones 1–4 are done, tried by Connor and pushed. Milestone 5 is built and tagged locally, and waits for Connor to try it before it's pushed. Milestone 6 starts only on Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Milestone 6 hasn't been started and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
