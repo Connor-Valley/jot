@@ -64,6 +64,15 @@ export function dateIn(n: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+/** The view to find an item in. */
+export function homeView(item: Item): View {
+  if (item.status === "done") return "done";
+  if (item.showOn) return item.showOn <= dateIn(0) ? "today" : "upcoming";
+  if (item.later) return "later";
+  if (item.waiting) return "waiting";
+  return item.kind === "note" ? "notes" : "inbox";
+}
+
 /** An HH:MM time the way this Mac writes it, such as "3:00 PM". */
 export function timeLabel(time: string): string {
   const [hour, minute] = time.split(":").map(Number);

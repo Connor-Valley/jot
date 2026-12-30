@@ -6,6 +6,7 @@ import {
   api,
   dateIn,
   dayLabel,
+  homeView,
   timeLabel,
   VIEWS,
   type Item,
@@ -21,6 +22,8 @@ const selected = ref<Item | null>(null);
 const newTitle = ref("");
 const error = ref("");
 const notice = ref("");
+/** The item a shortcut just moved out of the view, so it can be followed. */
+const movedItem = ref<Item | null>(null);
 const loaded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
 
@@ -77,7 +80,18 @@ function show(next: View) {
   items.value = [];
   loaded.value = false;
   selected.value = null;
+  movedItem.value = null;
   refresh();
+}
+
+/** Switches to the view an item is in now, keeping it selected and its editor open. */
+async function follow(item: Item) {
+  view.value = homeView(item);
+  items.value = [];
+  loaded.value = false;
+  movedItem.value = null;
+  await load();
+  await select(items.value.find((i) => i.id === item.id));
 }
 
 function add() {
@@ -100,12 +114,16 @@ function add() {
 let latestSave = 0;
 function save(id: number, edit: ItemEdit, moved: boolean) {
   const thisSave = ++latestSave;
+  const from = view.value;
   run(async () => {
     const item = await api.update(id, edit);
     // A newer edit is already queued, so don't put older values back in the editor.
     if (thisSave === latestSave && selected.value?.id === id) selected.value = item;
-    if (moved) await load();
-    else items.value = items.value.map((i) => (i.id === id ? item : i));
+    if (moved) {
+      await load();
+      const left = !items.value.some((i) => i.id === id);
+      if (left && view.value === from && selected.value?.id === id) await follow(item);
+    } else items.value = items.value.map((i) => (i.id === id ? item : i));
   });
 }
 
@@ -157,7 +175,13 @@ function change(id: number, work: () => Promise<Item>) {
     if (selected.value?.id !== id) return;
     if (!wasListed || items.value.some((i) => i.id === id)) return;
     selected.value = items.value[Math.min(position, items.value.length - 1)] ?? null;
+    movedItem.value = item;
   });
+}
+
+function showMoved() {
+  const item = movedItem.value;
+  if (item) run(() => follow(item));
 }
 
 function toggleWaiting(item: Item) {
@@ -276,6 +300,10 @@ onUnmounted(() => {
       </form>
       <p v-if="notice" class="notice" role="status">
         {{ notice }} <button type="button" @click="notice = ''">Dismiss</button>
+      </p>
+      <p v-if="movedItem" class="notice" role="status">
+        “{{ movedItem.title }}” moved to {{ VIEWS.find((v) => v.id === homeView(movedItem!))!.label }}.
+        <button type="button" @click="showMoved">Show</button>
       </p>
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
