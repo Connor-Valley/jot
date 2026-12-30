@@ -7,6 +7,12 @@
   --text: light-dark(#1d1f21, #eceded);
   --muted: light-dark(#62676d, #a0a5ab);
   --danger: light-dark(#b3261e, #ff8a80);
+  --link: light-dark(#0b5cad, #7fb8f5);
+  --code-name: light-dark(#0b5cad, #8cc2ff);
+  --code-string: light-dark(#1a6e35, #8fd19e);
+  --code-value: light-dark(#9a4a00, #f0b072);
+  --code-keyword: light-dark(#7a34a8, #cfa4f0);
+  --mono: ui-monospace, Menlo, monospace;
   font: 14px/1.45 system-ui, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -237,6 +243,56 @@ textarea {
   background: none;
   border: 0;
   outline: none;
+}
+
+/* Notes editor. The .notes prefix outranks CodeMirror's own styles. */
+.notes {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.notes .cm-editor {
+  flex: 1;
+  min-width: 0;
+  outline: none;
+}
+
+.notes .cm-scroller {
+  font: inherit;
+}
+
+.notes .cm-content {
+  padding: 12px 0;
+  caret-color: var(--text);
+}
+
+.notes .cm-line {
+  padding: 0;
+}
+
+.notes .cm-placeholder {
+  color: var(--muted);
+}
+
+.notes .cm-line input {
+  margin: 0 2px 0 0;
+  vertical-align: -1px;
+}
+
+.notes .cm-done {
+  color: var(--muted);
+}
+
+.notes .cm-code {
+  padding: 0 10px;
+  font-family: var(--mono);
+  font-size: 13px;
+  background: var(--side);
+}
+
+.notes .cm-code * {
+  font-size: inherit;
 }
 
 footer {

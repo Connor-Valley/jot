@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import { dateIn, timeLabel, type Item, type ItemEdit } from "./items";
+import NotesEditor from "./NotesEditor.vue";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
 const props = defineProps<{ item: Item }>();
@@ -74,6 +75,11 @@ function save(moved: boolean) {
     },
     moved,
   );
+}
+
+function setNotes(notes: string) {
+  draft.notes = notes;
+  save(false);
 }
 
 function leaveTitle() {
@@ -161,13 +167,7 @@ defineExpose({
       </form>
     </div>
 
-    <textarea
-      v-model="draft.notes"
-      aria-label="Notes"
-      placeholder="Notes"
-      spellcheck="false"
-      @input="save(false)"
-    />
+    <NotesEditor :text="item.notes" @change="setNotes" />
 
     <footer>
       <button

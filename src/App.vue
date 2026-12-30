@@ -202,7 +202,8 @@ function onKeydown(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
   if (e.repeat && !e.key.startsWith("Arrow")) return;
   const target = e.target as HTMLElement;
-  const typing = target.matches("textarea, select, input:not([type=checkbox])");
+  const typing =
+    target.isContentEditable || target.matches("textarea, select, input:not([type=checkbox])");
   const item = selected.value;
 
   if (e.key === "Enter" && e.metaKey) {
