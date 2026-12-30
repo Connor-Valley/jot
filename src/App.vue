@@ -65,7 +65,6 @@ function show(next: View) {
   items.value = [];
   loaded.value = false;
   selected.value = null;
-  notice.value = "";
   refresh();
 }
 
@@ -198,10 +197,13 @@ function onKeydown(e: KeyboardEvent) {
   e.preventDefault();
 }
 
-/** Opened from a notification or the menu bar. An alarm also selects its item. */
-function showToday(itemId: number | null, message: string | null) {
+/** Opened by the digest or a clicked alarm, which also selects its item. */
+function showToday(itemId: number | null) {
   show("today");
-  notice.value = message ?? "";
+  if (itemId !== null) notice.value = "";
+  // Jot may come forward while someone types elsewhere, so stray keys must not change anything.
+  selected.value = null;
+  (document.activeElement as HTMLElement | null)?.blur();
   run(async () => {
     await load();
     await select(items.value.find((i) => i.id === itemId));
@@ -217,10 +219,10 @@ onMounted(() => {
   listeners = [
     // Sent when quick capture saves an item.
     listen("items-changed", refresh),
-    // Sent when a notification or Show Digest Now is clicked.
-    listen<{ itemId: number | null; notice: string | null }>("show-today", (e) =>
-      showToday(e.payload.itemId, e.payload.notice),
-    ),
+    listen<{ itemId: number | null }>("show-today", (e) => showToday(e.payload.itemId)),
+    listen<string[]>("alarms-rang", (e) => {
+      notice.value = `Alarm: ${e.payload.join(", ")}`;
+    }),
   ];
 });
 onUnmounted(() => {

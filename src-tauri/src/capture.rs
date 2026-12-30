@@ -11,18 +11,24 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
+use crate::reminders;
+
 const LABEL: &str = "capture";
 // Capture.vue makes the window taller when the notes field opens.
 const WIDTH: f64 = 560.0;
 const HEIGHT: f64 = 96.0;
 
-/// Dev builds use their own hotkey so they can run next to the installed app:
-/// Cmd+Shift+J installed, Cmd+Option+Shift+J in dev.
-const HOTKEY_MODIFIERS: Modifiers = if cfg!(debug_assertions) {
-    Modifiers::SUPER.union(Modifiers::SHIFT).union(Modifiers::ALT)
+/// Cmd+Shift+J opens quick capture and Ctrl+Cmd+J the digest. Dev builds add
+/// Option to both so they can run next to the installed app.
+const DEV_MODIFIER: Modifiers = if cfg!(debug_assertions) {
+    Modifiers::ALT
 } else {
-    Modifiers::SUPER.union(Modifiers::SHIFT)
+    Modifiers::empty()
 };
+const CAPTURE_MODIFIERS: Modifiers = Modifiers::SUPER.union(Modifiers::SHIFT).union(DEV_MODIFIER);
+const DIGEST_MODIFIERS: Modifiers = Modifiers::SUPER
+    .union(Modifiers::CONTROL)
+    .union(DEV_MODIFIER);
 
 /// Whether the main window had focus when capture opened, so closing capture
 /// can give focus back to whatever the user was in.
@@ -44,19 +50,27 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .visible(false)
         .build()?;
 
-    let hotkey = Shortcut::new(Some(HOTKEY_MODIFIERS), Code::KeyJ);
+    let capture_key = Shortcut::new(Some(CAPTURE_MODIFIERS), Code::KeyJ);
+    let digest_key = Shortcut::new(Some(DIGEST_MODIFIERS), Code::KeyJ);
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
-            .with_handler(|app, _, event| {
-                if event.state() == ShortcutState::Pressed {
+            .with_handler(move |app, key, event| {
+                if event.state() != ShortcutState::Pressed {
+                    return;
+                }
+                if *key == digest_key {
+                    reminders::show_digest(app);
+                } else {
                     report(toggle(app));
                 }
             })
             .build(),
     )?;
-    // The menu bar icon can still open capture if another app owns the hotkey.
-    if let Err(e) = app.global_shortcut().register(hotkey) {
-        eprintln!("couldn't register the capture hotkey: {e}");
+    // The menu bar icon can still open both if another app owns a hotkey.
+    for key in [capture_key, digest_key] {
+        if let Err(e) = app.global_shortcut().register(key) {
+            eprintln!("couldn't register the hotkey {key}: {e}");
+        }
     }
     Ok(())
 }
@@ -70,6 +84,15 @@ pub fn report(result: tauri::Result<()>) {
 fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     app.get_webview_window(LABEL)
         .ok_or(tauri::Error::WindowNotFound)
+}
+
+pub fn is_open(app: &AppHandle) -> tauri::Result<bool> {
+    window(app)?.is_visible()
+}
+
+/// Hides the window when Jot itself is about to come forward.
+pub fn put_away(app: &AppHandle) -> tauri::Result<()> {
+    window(app)?.hide()
 }
 
 /// The hotkey also puts capture away. Its draft stays for next time.

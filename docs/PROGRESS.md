@@ -19,7 +19,8 @@
 - Typing in a view creates the item there: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type.
 - The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons.
 - With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on.
-- The digest comes at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7), unless Today is empty. "Show Digest Now" in the menu bar icon's right-click menu shows it at any time, and also opens Today with a message, because the plugin can't tell whether macOS showed the notification.
+- The digest is Jot opening on Today, not a notification (Connor's change from the spec). It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Ctrl+Cmd+J` (`Ctrl+Cmd+Option+J` in dev builds; the D combinations clash with Chrome and WebStorm) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
+- Only alarms send notifications. macOS hides those while Jot is in front, so Jot also shows the alarm above the list.
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
 - Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
 - Dev builds print notifications to the terminal instead of sending them, because the plugin would send them as Terminal and could trigger a permission prompt.

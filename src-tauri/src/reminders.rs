@@ -16,8 +16,6 @@ use crate::{
 
 /// Local time, HH:MM. Making it configurable comes with the settings screen.
 const DIGEST_TIME: &str = "09:00";
-/// Alarm notifications use their item's id, which starts at 1.
-const DIGEST_ID: i32 = 0;
 /// When reminders were last checked, so anything missed while Jot was closed or
 /// the Mac was asleep is shown once, late.
 const LAST_CHECK_FILE: &str = if cfg!(debug_assertions) {
@@ -38,24 +36,25 @@ struct Due {
     alarms: Vec<Alarm>,
 }
 
-/// Sends the main window to Today, with an item to select or a message to show.
+/// Sends the main window to Today, with an item to select if an alarm was clicked.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ShowToday {
     item_id: Option<i64>,
-    notice: Option<String>,
 }
 
 pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
     app.notification().on_action(move |action| {
-        let id = action.notification().map_or(DIGEST_ID, |n| n.id());
-        open(&handle, id);
+        // An alarm's notification has its item's id.
+        show_today(&handle, action.notification().map(|n| n.id().into()));
     })?;
 
     let file = app.path().app_data_dir()?.join(LAST_CHECK_FILE);
     let handle = app.handle().clone();
     thread::spawn(move || {
+        // Lets the main window load, so it hears about anything missed.
+        thread::sleep(Duration::from_secs(3));
         loop {
             if let Err(e) = check(&handle, &file) {
                 eprintln!("couldn't check reminders: {e}");
@@ -66,31 +65,10 @@ pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Shows the digest right away, whatever the time. macOS doesn't say whether a
-/// notification appeared, so Jot also opens with the digest and what to check.
+/// Opens Jot on Today from anywhere. An open capture box is put away with its draft.
 pub fn show_digest(app: &AppHandle) {
-    let app = app.clone();
-    thread::spawn(move || {
-        let notice = match today_count(&app) {
-            Ok(count) => {
-                let text = digest_text(count);
-                notify(&app, DIGEST_ID, "Jot", &text);
-                if cfg!(debug_assertions) {
-                    format!("{text} This is the dev version, which doesn't send notifications.")
-                } else {
-                    // macOS hides notifications from the app in front, so give this one time.
-                    thread::sleep(Duration::from_secs(5));
-                    format!(
-                        "{text} If you didn't see a notification, click the clock in the menu \
-                         bar. A Focus such as Do Not Disturb holds it there. If it isn't \
-                         there either, allow Jot in System Settings > Notifications."
-                    )
-                }
-            }
-            Err(e) => format!("Couldn't show the digest: {e}"),
-        };
-        show_today(&app, None, Some(notice));
-    });
+    capture::report(capture::put_away(app));
+    show_today(app, None);
 }
 
 fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
@@ -112,14 +90,23 @@ fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
     // Saved first, so a failure can't repeat the same reminders every few seconds.
     fs::write(file, now).map_err(|e| e.to_string())?;
 
-    if due.digest {
-        let count = today_count(app)?;
-        if count > 0 {
-            notify(app, DIGEST_ID, "Jot", &digest_text(count));
-        }
-    }
-    for alarm in due.alarms {
+    for alarm in &due.alarms {
         notify(app, alarm.id as i32, &alarm.title, "Alarm");
+    }
+    if due.digest && today_count(app)? > 0 {
+        let app = app.clone();
+        thread::spawn(move || {
+            // Never interrupts a capture in progress.
+            while matches!(capture::is_open(&app), Ok(true)) {
+                thread::sleep(Duration::from_secs(1));
+            }
+            show_today(&app, None);
+        });
+    }
+    if !due.alarms.is_empty() {
+        // macOS hides notifications from the app in front, so Jot shows alarms itself too.
+        let titles: Vec<_> = due.alarms.into_iter().map(|a| a.title).collect();
+        capture::report(app.emit_to("main", "alarms-rang", titles));
     }
     Ok(())
 }
@@ -184,14 +171,6 @@ fn today_count(app: &AppHandle) -> Result<i64> {
     Ok(items::counts(&conn)?.today)
 }
 
-fn digest_text(count: i64) -> String {
-    match count {
-        0 => "You have nothing today.".into(),
-        1 => "You have 1 thing today.".into(),
-        n => format!("You have {n} things today."),
-    }
-}
-
 fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {
     // In dev the plugin sends as Terminal, which could make macOS ask for permission.
     if cfg!(debug_assertions) {
@@ -209,14 +188,9 @@ fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {
     }
 }
 
-/// Opens Today, with the alarm's item selected if there is one.
-fn open(app: &AppHandle, id: i32) {
-    show_today(app, (id != DIGEST_ID).then_some(i64::from(id)), None);
-}
-
-fn show_today(app: &AppHandle, item_id: Option<i64>, notice: Option<String>) {
+fn show_today(app: &AppHandle, item_id: Option<i64>) {
     capture::report(tray::show_main(app));
-    capture::report(app.emit_to("main", "show-today", ShowToday { item_id, notice }));
+    capture::report(app.emit_to("main", "show-today", ShowToday { item_id }));
 }
 
 #[cfg(test)]
