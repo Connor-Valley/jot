@@ -83,6 +83,11 @@ pub fn run() {
             app.manage::<Db>(Mutex::new(db::open(&dir.join(db::DB_FILE))?));
             capture::setup(app)?;
             tray::setup(app)?;
+            if cfg!(debug_assertions) {
+                if let Some(main) = app.get_webview_window("main") {
+                    main.set_title("Jot (dev)")?;
+                }
+            }
             Ok(())
         })
         // Closing a window only puts it away, so the hotkey and menu bar icon keep working.

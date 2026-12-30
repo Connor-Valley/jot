@@ -16,6 +16,7 @@ A fast, personal capture-and-follow-up app for macOS: dump quick notes and to-do
 ## Commands
 
 - `pnpm tauri dev`: run the app
+- `pnpm build:app`: build the installable app to `release/Jot.app` (steps in [docs/INSTALL.md](docs/INSTALL.md)). Connor drags it into Applications personally; never touch `/Applications`.
 - `pnpm build`: type-check and build the frontend
 - `cargo test` (in `src-tauri/`): Rust tests
 

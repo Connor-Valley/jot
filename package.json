@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "build:app": "tauri build --bundles app && rm -rf release && mkdir release && mv src-tauri/target/release/bundle/macos/Jot.app release/ && echo 'Built release/Jot.app'"
   },
   "dependencies": {
     "vue": "^3.5.13",

@@ -71,6 +71,8 @@ pub fn refresh(app: &AppHandle) {
         Err(e) => Err(e.to_string()),
     };
     let title = match counts {
+        // Tells the dev icon apart from the installed app's.
+        Ok(counts) if cfg!(debug_assertions) => Some(format!("dev {}", counts.today)),
         Ok(counts) if counts.today > 0 => Some(counts.today.to_string()),
         Ok(_) => None,
         Err(e) => return eprintln!("couldn't count today's items: {e}"),

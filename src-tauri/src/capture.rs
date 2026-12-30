@@ -16,6 +16,14 @@ const LABEL: &str = "capture";
 const WIDTH: f64 = 560.0;
 const HEIGHT: f64 = 96.0;
 
+/// Dev builds use their own hotkey so they can run next to the installed app:
+/// Cmd+Shift+J installed, Cmd+Option+Shift+J in dev.
+const HOTKEY_MODIFIERS: Modifiers = if cfg!(debug_assertions) {
+    Modifiers::SUPER.union(Modifiers::SHIFT).union(Modifiers::ALT)
+} else {
+    Modifiers::SUPER.union(Modifiers::SHIFT)
+};
+
 /// Whether the main window had focus when capture opened, so closing capture
 /// can give focus back to whatever the user was in.
 #[derive(Default)]
@@ -36,7 +44,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .visible(false)
         .build()?;
 
-    let hotkey = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyJ);
+    let hotkey = Shortcut::new(Some(HOTKEY_MODIFIERS), Code::KeyJ);
     app.handle().plugin(
         tauri_plugin_global_shortcut::Builder::new()
             .with_handler(|app, _, event| {
