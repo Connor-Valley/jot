@@ -1,0 +1,83 @@
+# Builds Jot and attaches it to a draft release when a version tag (v0.1.0) is pushed.
+# Steps for making a release: docs/RELEASING.md
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+
+jobs:
+  release:
+    runs-on: macos-latest
+    permissions:
+      contents: write # to create the draft release
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag matches the version in package.json
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::The tag is $TAG but package.json says $version"
+            exit 1
+          fi
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Set up Rust for Apple Silicon and Intel
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - run: pnpm install --frozen-lockfile
+
+      # The build only runs `pnpm build` itself, and the tests need its output.
+      - run: pnpm build
+
+      - name: Rust tests
+        run: cargo test --locked
+        working-directory: src-tauri
+
+      - name: Build the app and disk image
+        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+
+      - name: Check the signature and that both kinds of Mac are covered
+        run: |
+          mkdir "$RUNNER_TEMP/jot"
+          hdiutil attach src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            -nobrowse -readonly -mountpoint "$RUNNER_TEMP/jot"
+          app="$RUNNER_TEMP/jot/Jot.app"
+          codesign --verify --deep --strict "$app"
+          lipo "$app/Contents/MacOS/jot" -verify_arch arm64 x86_64
+          test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "${TAG#v}"
+          hdiutil detach "$RUNNER_TEMP/jot"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          ## What's new
+
+          - (fill this in before publishing)
+
+          ## Install
+
+          Download the \`.dmg\` file below, then follow the [install steps](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/DOWNLOAD.md). macOS blocks Jot the first time you open it, and the steps show how to allow it.
+          EOF
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --draft \
+            --title "Jot $TAG" --notes-file "$RUNNER_TEMP/notes.md" \
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg

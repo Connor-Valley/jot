@@ -13,6 +13,7 @@
 - [x] Installable app: `pnpm build:app`, steps in [INSTALL.md](INSTALL.md)
 - [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
+- [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
 - [ ] 6. Tags, links, search ← next
 - [ ] 7. Polish
 
@@ -39,6 +40,8 @@
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Those get their own migration in milestone 6, as do item links and full-text search.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
+- The version is only in `package.json`. `tauri.conf.json` points to it, and the one in `Cargo.toml` isn't used.
+- Releases are ad-hoc signed and not notarized (Connor chose not to pay for an Apple Developer account), so macOS blocks the first launch. [DOWNLOAD.md](DOWNLOAD.md) has the steps for people installing it.
 
 ## Later ideas
 
