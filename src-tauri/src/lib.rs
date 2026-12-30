@@ -1,13 +1,15 @@
+mod capture;
 mod db;
 mod items;
+mod tray;
 
 use std::sync::{Mutex, MutexGuard};
 
 use rusqlite::Connection;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::Db;
-use items::{Item, ItemEdit, Result, View, ViewCounts};
+use items::{Day, Item, ItemEdit, Result, View, ViewCounts};
 
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
@@ -24,23 +26,51 @@ fn view_counts(db: State<'_, Db>) -> Result<ViewCounts> {
 }
 
 #[tauri::command]
-fn create_item(db: State<'_, Db>, title: String, view: View) -> Result<Item> {
-    items::create(&*lock(&db)?, &title, view)
+fn create_item(app: AppHandle, db: State<'_, Db>, title: String, view: View) -> Result<Item> {
+    let item = items::create(&*lock(&db)?, &title, view)?;
+    tray::refresh(&app);
+    Ok(item)
 }
 
 #[tauri::command]
-fn update_item(db: State<'_, Db>, id: i64, edit: ItemEdit) -> Result<Item> {
-    items::update(&*lock(&db)?, id, edit)
+fn update_item(app: AppHandle, db: State<'_, Db>, id: i64, edit: ItemEdit) -> Result<Item> {
+    let item = items::update(&*lock(&db)?, id, edit)?;
+    tray::refresh(&app);
+    Ok(item)
 }
 
 #[tauri::command]
-fn set_item_done(db: State<'_, Db>, id: i64, done: bool) -> Result<Item> {
-    items::set_done(&*lock(&db)?, id, done)
+fn set_item_done(app: AppHandle, db: State<'_, Db>, id: i64, done: bool) -> Result<Item> {
+    let item = items::set_done(&*lock(&db)?, id, done)?;
+    tray::refresh(&app);
+    Ok(item)
 }
 
 #[tauri::command]
-fn delete_item(db: State<'_, Db>, id: i64) -> Result<()> {
-    items::delete(&*lock(&db)?, id)
+fn delete_item(app: AppHandle, db: State<'_, Db>, id: i64) -> Result<()> {
+    items::delete(&*lock(&db)?, id)?;
+    tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn capture_item(
+    app: AppHandle,
+    db: State<'_, Db>,
+    title: String,
+    notes: String,
+    day: Option<Day>,
+) -> Result<()> {
+    items::capture(&*lock(&db)?, &title, &notes, day)?;
+    tray::refresh(&app);
+    // The item is saved either way, and the main window also reloads on focus.
+    capture::report(app.emit_to("main", "items-changed", ()));
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_capture(app: AppHandle) -> Result<()> {
+    capture::hide(&app).map_err(|e| e.to_string())
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -51,7 +81,19 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage::<Db>(Mutex::new(db::open(&dir.join(db::DB_FILE))?));
+            capture::setup(app)?;
+            tray::setup(app)?;
             Ok(())
+        })
+        // Closing a window only puts it away, so the hotkey and menu bar icon keep working.
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                capture::report(match window.label() {
+                    "main" => window.hide(),
+                    _ => capture::hide(window.app_handle()),
+                });
+            }
         })
         .invoke_handler(tauri::generate_handler![
             list_view,
@@ -59,8 +101,17 @@ pub fn run() {
             create_item,
             update_item,
             set_item_done,
-            delete_item
+            delete_item,
+            capture_item,
+            hide_capture
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|_app, _event| {
+            // Clicking the Dock icon brings a closed main window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                capture::report(tray::show_main(_app));
+            }
+        });
 }

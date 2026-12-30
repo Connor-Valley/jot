@@ -1,0 +1,147 @@
+//! The quick capture window: a small floating box opened by a global hotkey.
+
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
+
+use tauri::{
+    App, AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+};
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
+
+const LABEL: &str = "capture";
+// Capture.vue makes the window taller when the notes field opens.
+const WIDTH: f64 = 560.0;
+const HEIGHT: f64 = 96.0;
+
+/// Whether the main window had focus when capture opened, so closing capture
+/// can give focus back to whatever the user was in.
+#[derive(Default)]
+struct OpenedFromMain(AtomicBool);
+
+pub fn setup(app: &App) -> tauri::Result<()> {
+    app.manage(OpenedFromMain::default());
+
+    // Created hidden at launch so the hotkey opens it instantly.
+    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+        .title("Jot Quick Capture")
+        .inner_size(WIDTH, HEIGHT)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .visible_on_all_workspaces(true)
+        .visible(false)
+        .build()?;
+
+    let hotkey = Shortcut::new(Some(Modifiers::SUPER | Modifiers::SHIFT), Code::KeyJ);
+    app.handle().plugin(
+        tauri_plugin_global_shortcut::Builder::new()
+            .with_handler(|app, _, event| {
+                if event.state() == ShortcutState::Pressed {
+                    report(toggle(app));
+                }
+            })
+            .build(),
+    )?;
+    // The menu bar icon can still open capture if another app owns the hotkey.
+    if let Err(e) = app.global_shortcut().register(hotkey) {
+        eprintln!("couldn't register the capture hotkey: {e}");
+    }
+    Ok(())
+}
+
+pub fn report(result: tauri::Result<()>) {
+    if let Err(e) = result {
+        eprintln!("window error: {e}");
+    }
+}
+
+fn window(app: &AppHandle) -> tauri::Result<WebviewWindow> {
+    app.get_webview_window(LABEL)
+        .ok_or(tauri::Error::WindowNotFound)
+}
+
+/// The hotkey also puts capture away. Its draft stays for next time.
+fn toggle(app: &AppHandle) -> tauri::Result<()> {
+    if window(app)?.is_focused()? {
+        hide(app)
+    } else {
+        show(app)
+    }
+}
+
+pub fn show(app: &AppHandle) -> tauri::Result<()> {
+    let window = window(app)?;
+    if !window.is_visible()? {
+        let from_main = match app.get_webview_window("main") {
+            Some(main) => main.is_focused()?,
+            None => false,
+        };
+        app.state::<OpenedFromMain>()
+            .0
+            .store(from_main, Ordering::Relaxed);
+        move_to_active_screen(app, &window)?;
+    }
+    focus(app, &window)
+}
+
+/// Shows a window and gives it the keyboard, even if the app is hidden (Cmd+H).
+pub fn focus(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    app.show()?;
+    window.show()?;
+    window.set_focus()?;
+
+    // macOS unhides an app in its own time, and ignores focus requests until then.
+    let window = window.clone();
+    thread::spawn(move || {
+        for _ in 0..10 {
+            thread::sleep(Duration::from_millis(30));
+            if !matches!(window.is_focused(), Ok(false)) {
+                break;
+            }
+            report(window.set_focus());
+        }
+    });
+    Ok(())
+}
+
+pub fn hide(app: &AppHandle) -> tauri::Result<()> {
+    window(app)?.hide()?;
+    if app.state::<OpenedFromMain>().0.load(Ordering::Relaxed) {
+        if let Some(main) = app.get_webview_window("main") {
+            main.set_focus()?;
+        }
+        return Ok(());
+    }
+    // Hiding the app hands focus back to the previous one. Showing it again
+    // doesn't take focus, and keeps an open main window on screen. The hide has
+    // to finish first, or it undoes the show.
+    #[cfg(target_os = "macos")]
+    {
+        app.hide()?;
+        let app = app.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            report(app.show());
+        });
+    }
+    Ok(())
+}
+
+/// Centers the window in the upper part of the screen the pointer is on.
+fn move_to_active_screen(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    let cursor = app.cursor_position()?;
+    let Some(monitor) = app.monitor_from_point(cursor.x, cursor.y)? else {
+        return window.center();
+    };
+    let area = monitor.work_area();
+    let width = (WIDTH * monitor.scale_factor()) as i32;
+    window.set_position(PhysicalPosition::new(
+        area.position.x + (area.size.width as i32 - width) / 2,
+        area.position.y + area.size.height as i32 / 5,
+    ))
+}

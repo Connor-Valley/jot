@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import ItemDetail from "./ItemDetail.vue";
 import { api, dayLabel, VIEWS, type Item, type ItemEdit, type View } from "./items";
 
@@ -102,11 +103,17 @@ function remove(id: number) {
 }
 
 // Coming back to the window the next morning should show the new day.
+let stopListening: Promise<UnlistenFn> | undefined;
 onMounted(() => {
   refresh();
   window.addEventListener("focus", refresh);
+  // Sent when quick capture saves an item.
+  stopListening = listen("items-changed", refresh);
 });
-onUnmounted(() => window.removeEventListener("focus", refresh));
+onUnmounted(() => {
+  window.removeEventListener("focus", refresh);
+  stopListening?.then((stop) => stop());
+});
 </script>
 
 <template>

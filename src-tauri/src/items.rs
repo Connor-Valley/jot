@@ -50,10 +50,28 @@ pub enum View {
     Done,
 }
 
+/// The days quick capture can pick.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Day {
+    Today,
+    Tomorrow,
+}
+
+impl Day {
+    /// A modifier for SQLite's `date()`.
+    fn offset(self) -> &'static str {
+        match self {
+            Day::Today => "+0 days",
+            Day::Tomorrow => "+1 day",
+        }
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Serialize)]
 pub struct ViewCounts {
     inbox: i64,
-    today: i64,
+    pub today: i64,
     upcoming: i64,
     waiting: i64,
     later: i64,
@@ -165,9 +183,9 @@ pub fn counts(conn: &Connection) -> Result<ViewCounts> {
 pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
     let title = clean_title(title)?;
     let kind = if view == View::Notes { "note" } else { "task" };
-    let days_ahead = match view {
-        View::Today => Some("+0 days"),
-        View::Upcoming => Some("+1 day"),
+    let day = match view {
+        View::Today => Some(Day::Today),
+        View::Upcoming => Some(Day::Tomorrow),
         _ => None,
     };
     // date() with a NULL modifier is NULL, which is what an undated item needs.
@@ -177,10 +195,23 @@ pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
         params![
             title,
             kind,
-            days_ahead,
+            day.map(Day::offset),
             view == View::Waiting,
             view == View::Later
         ],
+    )
+    .map_err(err)?;
+    get(conn, conn.last_insert_rowid())
+}
+
+/// Creates a task from quick capture. Without a day it lands in the inbox.
+pub fn capture(conn: &Connection, title: &str, notes: &str, day: Option<Day>) -> Result<Item> {
+    let title = clean_title(title)?;
+    let notes = if notes.trim().is_empty() { "" } else { notes };
+    conn.execute(
+        "INSERT INTO items (title, notes, show_on)
+         VALUES (?1, ?2, date('now', 'localtime', ?3))",
+        params![title, notes, day.map(Day::offset)],
     )
     .map_err(err)?;
     get(conn, conn.last_insert_rowid())
@@ -328,6 +359,27 @@ mod tests {
                 done: 0
             }
         );
+    }
+
+    #[test]
+    fn captures_land_on_the_chosen_day_with_notes_untouched() {
+        let conn = db();
+        let json = "{\n  \"a\": 1\n}\n";
+        let item = capture(&conn, " inbox ", json, None).unwrap();
+        assert_eq!((item.title.as_str(), item.notes.as_str()), ("inbox", json));
+        assert_eq!(
+            capture(&conn, "now", " \n", Some(Day::Today))
+                .unwrap()
+                .notes,
+            ""
+        );
+        capture(&conn, "next", "", Some(Day::Tomorrow)).unwrap();
+
+        assert_eq!(titles(&conn, View::Inbox), ["inbox"]);
+        assert_eq!(titles(&conn, View::Today), ["now"]);
+        let next = list(&conn, View::Upcoming).unwrap().remove(0);
+        assert_eq!(next.show_on, Some(day(&conn, "+1 day")));
+        assert!(capture(&conn, " ", "notes only", None).is_err());
     }
 
     #[test]

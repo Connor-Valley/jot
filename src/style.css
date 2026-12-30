@@ -225,3 +225,74 @@ footer {
 .spacer {
   flex: 1;
 }
+
+/* Quick capture window */
+.capture,
+.capture body {
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+.capture #app {
+  height: 100%;
+}
+
+.capture-box {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: 12px 14px 10px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+/* The caret is enough here, since the window is little more than these fields. */
+.capture-box :is(input, textarea):focus-visible {
+  outline: none;
+}
+
+.capture-title {
+  width: 100%;
+  padding: 2px 0;
+  font-size: 18px;
+  background: none;
+  border: 0;
+}
+
+.capture-box textarea {
+  padding: 8px 0;
+}
+
+.capture-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: auto;
+  padding-top: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.capture-bar button {
+  padding: 3px 8px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+
+.capture-bar button[aria-pressed="true"] {
+  background: var(--active);
+}
+
+kbd,
+.hint {
+  font: inherit;
+  color: var(--muted);
+}
+
+.capture-bar .danger {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

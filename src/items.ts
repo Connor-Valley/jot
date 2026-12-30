@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type View = "inbox" | "today" | "upcoming" | "waiting" | "later" | "notes" | "done";
+/** The days quick capture can pick. */
+export type Day = "today" | "tomorrow";
 export type Kind = "task" | "note";
 
 export interface Item {
@@ -39,10 +41,21 @@ export const api = {
   list: (view: View) => invoke<Item[]>("list_view", { view }),
   counts: () => invoke<Record<View, number>>("view_counts"),
   create: (title: string, view: View) => invoke<Item>("create_item", { title, view }),
+  capture: (title: string, notes: string, day: Day | null) =>
+    invoke<void>("capture_item", { title, notes, day }),
+  hideCapture: () => invoke<void>("hide_capture"),
   update: (id: number, edit: ItemEdit) => invoke<Item>("update_item", { id, edit }),
   setDone: (id: number, done: boolean) => invoke<Item>("set_item_done", { id, done }),
   remove: (id: number) => invoke<void>("delete_item", { id }),
 };
+
+/** The local date `n` days from now, as YYYY-MM-DD. */
+export function dateIn(n: number): string {
+  const now = new Date();
+  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
 
 /** "Today", "Tomorrow", or a short date such as "Fri, Jan 2". */
 export function dayLabel(date: string): string {
