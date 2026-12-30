@@ -26,8 +26,9 @@
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
 - Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
 - Dev builds print notifications to the terminal instead of sending them, because the plugin would send them as Terminal and could trigger a permission prompt.
-- The notes editor (`src/editor.ts`) only styles text. Markdown markers stay visible but faded, and nothing rewrites a note on open or save. `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list, `Tab` and `Shift+Tab` indent, `Escape` leaves.
-- Code blocks without a language are highlighted as JSON. JSON pasted outside a block is kept exactly but isn't highlighted. Pasted Windows line endings become plain ones, as in any text field.
+- The notes editor (`src/editor.ts`) only styles text, and nothing rewrites a note on open or save. Markdown symbols are hidden except where the cursor is, like Obsidian (Connor's choice). `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list without ever adding a blank line, `Tab` and `Shift+Tab` indent, `Escape` leaves.
+- Code blocks without a language are highlighted as JSON. JSON pasted outside a block is shown as code too, so no symbol inside it is hidden. Pasted Windows line endings become plain ones, as in any text field.
+- `Cmd+Shift+F` or the Expand button makes the open item fill Jot's window (not macOS full screen). `Escape` leaves the text first, then goes back. While expanded, moving or completing the item keeps it open, and the arrows don't change items.
 - Indented lines, `---` under a line, and HTML are left as plain text on purpose, so quick notes don't turn into code or headings.
 - Quick capture's notes field is still plain text.
 - Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.

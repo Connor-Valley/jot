@@ -215,9 +215,44 @@ li button {
   border-left: 1px solid var(--line);
 }
 
-.title {
-  width: 100%;
+.detail header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
   margin-bottom: 10px;
+}
+
+.detail header button {
+  flex: none;
+}
+
+/* One item fills the window. Messages above the list stay visible. */
+.expanded {
+  grid-template-columns: 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.expanded nav,
+.expanded main > :not(.notice, .error) {
+  display: none;
+}
+
+.expanded main {
+  padding-top: 0;
+}
+
+.expanded main > * {
+  margin-top: 10px;
+}
+
+.expanded .detail {
+  padding-inline: max(16px, (100vw - 800px) / 2);
+  border-left: 0;
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
   padding: 2px 0;
   font-size: 18px;
   font-weight: 600;
@@ -282,6 +317,24 @@ textarea {
 
 .notes .cm-done {
   color: var(--muted);
+}
+
+.notes .cm-bullet {
+  color: var(--muted);
+}
+
+.notes .cm-link {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+.notes .cm-quote {
+  padding-left: 10px;
+  border-left: 3px solid var(--line);
+}
+
+.notes .cm-rule {
+  background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat;
 }
 
 .notes .cm-code {

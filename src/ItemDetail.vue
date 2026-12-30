@@ -4,12 +4,13 @@ import { dateIn, timeLabel, type Item, type ItemEdit } from "./items";
 import NotesEditor from "./NotesEditor.vue";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
-const props = defineProps<{ item: Item }>();
+const props = defineProps<{ item: Item; expanded: boolean }>();
 const emit = defineEmits<{
   /** `moved` means the item may now belong to a different view. */
   save: [edit: ItemEdit, moved: boolean];
   done: [done: boolean];
   remove: [];
+  toggleExpanded: [];
 }>();
 
 const draft = reactive({
@@ -116,13 +117,18 @@ defineExpose({
 
 <template>
   <section class="detail" aria-label="Item details">
-    <input
-      v-model="draft.title"
-      class="title"
-      aria-label="Title"
-      @input="save(false)"
-      @blur="leaveTitle"
-    />
+    <header>
+      <input
+        v-model="draft.title"
+        class="title"
+        aria-label="Title"
+        @input="save(false)"
+        @blur="leaveTitle"
+      />
+      <button type="button" @click="emit('toggleExpanded')">
+        {{ expanded ? "Back to tasks" : "Expand" }} <kbd>⇧⌘F</kbd>
+      </button>
+    </header>
 
     <div class="fields">
       <label>

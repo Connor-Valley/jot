@@ -25,6 +25,8 @@ const notice = ref("");
 /** The item a shortcut just moved out of the view, so it can be followed. */
 const movedItem = ref<Item | null>(null);
 const loaded = ref(false);
+/** Whether the selected item fills the window, with the sidebar and list hidden. */
+const expanded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
 
 const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
@@ -150,6 +152,16 @@ watch([selected, items], () => {
   if (index >= 0) position = index;
 });
 
+watch(selected, (item) => {
+  if (!item) expanded.value = false;
+});
+
+async function setExpanded(on: boolean) {
+  expanded.value = on && !!selected.value;
+  await nextTick();
+  document.querySelector("li.selected")?.scrollIntoView({ block: "nearest" });
+}
+
 async function select(item: Item | undefined) {
   if (!item) return;
   selected.value = item;
@@ -174,7 +186,8 @@ function change(id: number, work: () => Promise<Item>) {
     await load();
     if (selected.value?.id !== id) return;
     if (!wasListed || items.value.some((i) => i.id === id)) return;
-    selected.value = items.value[Math.min(position, items.value.length - 1)] ?? null;
+    // An expanded item stays open rather than turning into the next one.
+    if (!expanded.value) selected.value = items.value[Math.min(position, items.value.length - 1)] ?? null;
     movedItem.value = item;
   });
 }
@@ -213,11 +226,21 @@ function onKeydown(e: KeyboardEvent) {
     change(item.id, () => api.setDone(item.id, item.status === "open"));
     return;
   }
+  if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
+    e.preventDefault();
+    setExpanded(!expanded.value);
+    return;
+  }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (typing) {
     // Leaves the field, so the single-key shortcuts work again.
     if (e.key === "Escape") target.blur();
     return;
+  }
+  if (expanded.value) {
+    if (e.key === "Escape") return void setExpanded(false);
+    // The list is out of sight, so the arrows only scroll.
+    if (e.key.startsWith("Arrow")) return;
   }
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
@@ -243,6 +266,7 @@ function showDigest() {
 }
 
 function showAlarm(itemId: number | null) {
+  expanded.value = false;
   show("today");
   notice.value = "";
   run(async () => {
@@ -275,7 +299,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app">
+  <div class="app" :class="{ expanded }">
     <nav aria-label="Views">
       <button
         v-for="v in VIEWS"
@@ -352,9 +376,11 @@ onUnmounted(() => {
       ref="detail"
       :key="selected.id"
       :item="selected"
+      :expanded="expanded"
       @save="(edit, moved) => save(selected!.id, edit, moved)"
       @done="(done) => setDone(selected!.id, done)"
       @remove="remove(selected!.id)"
+      @toggle-expanded="setExpanded(!expanded)"
     />
     <p v-else class="detail empty">Select an item to see its notes.</p>
   </div>
