@@ -2,6 +2,8 @@
 
 **Goal for now:** milestones 5–7, on top of the first usable build that Connor now uses with real notes.
 
+**Where things stand (2026-12-29):** milestones 1–4 are done, tried by Connor and pushed, along with one change after the `milestone-4` tag: items stay open when their date changes. Milestone 5 hasn't been started and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+
 ## Milestones
 
 - [x] 1. Scaffold: app runs, SQLite set up with the first migration (tag `milestone-1`)
