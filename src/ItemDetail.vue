@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { reactive, ref, watch } from "vue";
+import { nextTick, reactive, ref, watch } from "vue";
 import { dateIn, type Item, type ItemEdit } from "./items";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
@@ -18,12 +18,15 @@ const draft = reactive({
   ...placement(props.item),
 });
 const confirmingDelete = ref(false);
+const dateInput = ref<HTMLInputElement>();
+const waitingOnInput = ref<HTMLInputElement>();
 let lastTitle = props.item.title;
 
 function placement(item: Item) {
   return {
     kind: item.kind,
     showOn: item.showOn ?? "",
+    alarmTime: item.alarmTime ?? "",
     waiting: item.waiting,
     later: item.later,
   };
@@ -42,6 +45,7 @@ function save(moved: boolean) {
       ...draft,
       title: draft.title.trim() || lastTitle,
       showOn: draft.showOn || null,
+      alarmTime: draft.alarmTime || null,
       waitingOn: draft.waitingOn || null,
     },
     moved,
@@ -57,6 +61,26 @@ function setDate(date: string) {
   draft.showOn = date;
   save(true);
 }
+
+function setAlarm(time: string) {
+  draft.alarmTime = time;
+  save(true);
+}
+
+defineExpose({
+  pickDate() {
+    dateInput.value?.focus();
+    try {
+      dateInput.value?.showPicker();
+    } catch {
+      // The field has focus, so the date can still be typed.
+    }
+  },
+  async editWaitingOn() {
+    await nextTick();
+    waitingOnInput.value?.focus();
+  },
+});
 </script>
 
 <template>
@@ -78,16 +102,24 @@ function setDate(date: string) {
         </select>
       </label>
       <label>
-        Show on
-        <input v-model="draft.showOn" type="date" @change="save(true)" />
+        Show on <kbd>D</kbd>
+        <input ref="dateInput" v-model="draft.showOn" type="date" @change="save(true)" />
       </label>
-      <button type="button" @click="setDate(dateIn(0))">Today</button>
-      <button type="button" @click="setDate(dateIn(1))">Tomorrow</button>
+      <button type="button" @click="setDate(dateIn(0))">Today <kbd>T</kbd></button>
+      <button type="button" @click="setDate(dateIn(1))">Tomorrow <kbd>M</kbd></button>
       <button v-if="draft.showOn" type="button" @click="setDate('')">Clear date</button>
-      <label><input v-model="draft.later" type="checkbox" @change="save(true)" /> Later</label>
-      <label><input v-model="draft.waiting" type="checkbox" @change="save(true)" /> Waiting</label>
+      <label v-if="draft.showOn">
+        Alarm
+        <input v-model="draft.alarmTime" type="time" @change="save(true)" />
+      </label>
+      <button v-if="draft.showOn && draft.alarmTime" type="button" @click="setAlarm('')">
+        Clear alarm
+      </button>
+      <label><input v-model="draft.later" type="checkbox" @change="save(true)" /> Later <kbd>L</kbd></label>
+      <label><input v-model="draft.waiting" type="checkbox" @change="save(true)" /> Waiting <kbd>W</kbd></label>
       <input
         v-if="draft.waiting"
+        ref="waitingOnInput"
         v-model="draft.waitingOn"
         class="waiting-on"
         aria-label="Waiting on"
@@ -110,7 +142,7 @@ function setDate(date: string) {
         type="button"
         @click="emit('done', item.status === 'open')"
       >
-        {{ item.status === "open" ? "Complete" : "Reopen" }}
+        {{ item.status === "open" ? "Complete" : "Reopen" }} <kbd>⌘↩</kbd>
       </button>
       <span class="spacer" />
       <template v-if="confirmingDelete">

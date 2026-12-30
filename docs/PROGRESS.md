@@ -1,6 +1,6 @@
 # Progress
 
-**Goal for now:** first usable build, which is milestones 1–3 plus basic today/tomorrow `show_on` dates.
+**Goal for now:** milestones 5–7, on top of the first usable build that Connor now uses with real notes.
 
 ## Milestones
 
@@ -9,21 +9,26 @@
 - [x] 3. Capture: global hotkey, floating capture window, menu bar icon (tag `milestone-3`)
 - [x] Basic today/tomorrow `show_on` dates (completes the first usable build)
 - [x] Installable app: `pnpm build:app`, steps in [INSTALL.md](INSTALL.md)
-- [ ] 4. Scheduling (the rest) ← next
-- [ ] 5. Editor
+- [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
+- [ ] 5. Editor ← next
 - [ ] 6. Tags, links, search
 - [ ] 7. Polish
 
 ## Notes
 
 - Typing in a view creates the item there: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type.
-- The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons. Keyboard shortcuts and the digest are still to come.
+- The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons.
+- With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on.
+- The digest comes at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7), unless Today is empty. "Show Digest Now" in the menu bar icon's right-click menu shows it at any time.
+- An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date.
+- Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
+- Dev builds print notifications to the terminal instead of sending them, because the plugin would send them as Terminal and could trigger a permission prompt.
 - Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
-- Not tested automatically: the physical hotkeys, the menu bar icon, and opening Jot from Applications.
+- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, and opening Jot from Applications.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
-- The `items` table has every field in the spec except tags and the exact-time alarm. Those get their own migrations in milestones 6 and 4, as do item links and full-text search in 6.
+- The `items` table has every field in the spec except tags. Those get their own migration in milestone 6, as do item links and full-text search.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
 
 ## Later ideas

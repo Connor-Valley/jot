@@ -14,7 +14,10 @@ pub const DB_FILE: &str = if cfg!(debug_assertions) {
 
 /// Applied in order. `PRAGMA user_version` stores how many have run, so only
 /// ever append to this list.
-const MIGRATIONS: &[&str] = &[include_str!("../migrations/0001_items.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations/0001_items.sql"),
+    include_str!("../migrations/0002_alarm_time.sql"),
+];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
     let mut conn = Connection::open(path)?;
@@ -66,6 +69,30 @@ mod tests {
             })
             .unwrap();
         assert_eq!(row, ("hello".into(), "task".into(), "open".into()));
+    }
+
+    #[test]
+    fn upgrading_keeps_existing_items() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(MIGRATIONS[0]).unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items (title, notes, show_on, waiting, waiting_on)
+             VALUES ('one', 'a\nb', '2026-12-30', 1, 'Luke'), ('two', '', NULL, 0, NULL);",
+        )
+        .unwrap();
+        let rows = |conn: &Connection| -> Vec<String> {
+            let sql = "SELECT id || title || notes || ifnull(show_on, '-') || waiting
+                || ifnull(waiting_on, '-') || created_at || updated_at FROM items ORDER BY id";
+            let mut stmt = conn.prepare(sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<_>>().unwrap()
+        };
+        let before = rows(&conn);
+        migrate(&mut conn).unwrap();
+        assert_eq!(rows(&conn), before);
+        assert_eq!(before.len(), 2);
+        assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
     }
 
     #[test]

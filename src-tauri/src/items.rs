@@ -16,6 +16,7 @@ pub struct Item {
     kind: String,
     status: String,
     show_on: Option<String>,
+    alarm_time: Option<String>,
     overdue: bool,
     waiting: bool,
     waiting_on: Option<String>,
@@ -33,6 +34,7 @@ pub struct ItemEdit {
     notes: String,
     kind: String,
     show_on: Option<String>,
+    alarm_time: Option<String>,
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
@@ -66,6 +68,16 @@ impl Day {
             Day::Tomorrow => "+1 day",
         }
     }
+}
+
+/// What the scheduling shortcuts can do to an item.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Reschedule {
+    Today,
+    Tomorrow,
+    Later,
+    ToggleWaiting,
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -113,7 +125,7 @@ fn err(e: rusqlite::Error) -> String {
 
 fn select() -> String {
     format!(
-        "SELECT id, title, notes, kind, status, show_on, waiting, waiting_on, later,
+        "SELECT id, title, notes, kind, status, show_on, alarm_time, waiting, waiting_on, later,
                 created_at, updated_at, completed_at,
                 status = 'open' AND ifnull(show_on < {TODAY}, 0) AS overdue
          FROM items"
@@ -128,6 +140,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         kind: row.get("kind")?,
         status: row.get("status")?,
         show_on: row.get("show_on")?,
+        alarm_time: row.get("alarm_time")?,
         overdue: row.get("overdue")?,
         waiting: row.get("waiting")?,
         waiting_on: row.get("waiting_on")?,
@@ -238,12 +251,29 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
         later = false;
     }
 
+    // An alarm rings on the item's day, so it needs one.
+    let alarm_time = edit
+        .alarm_time
+        .filter(|t| !t.is_empty() && show_on.is_some());
+    if let Some(time) = &alarm_time {
+        let valid: bool = conn
+            .query_row(
+                "SELECT ifnull(strftime('%H:%M', ?1) = ?1, 0)",
+                [time],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+        if !valid {
+            return Err(format!("{time} isn't a valid time."));
+        }
+    }
+
     // Notes have no done state.
     let reopen = edit.kind == "note";
     conn.execute(
         &format!(
             "UPDATE items SET title = ?2, notes = ?3, kind = ?4, show_on = ?5, waiting = ?6,
-                    waiting_on = ?7, later = ?8,
+                    waiting_on = ?7, later = ?8, alarm_time = ?10,
                     status = CASE WHEN ?9 THEN 'open' ELSE status END,
                     completed_at = CASE WHEN ?9 THEN NULL ELSE completed_at END,
                     updated_at = {NOW}
@@ -258,8 +288,24 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
             edit.waiting,
             edit.waiting_on.filter(|w| !w.trim().is_empty()),
             later,
-            reopen
+            reopen,
+            alarm_time
         ],
+    )
+    .map_err(err)?;
+    get(conn, id)
+}
+
+pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item> {
+    let set = match change {
+        Reschedule::Today => format!("show_on = {TODAY}, later = 0"),
+        Reschedule::Tomorrow => "show_on = date('now', 'localtime', '+1 day'), later = 0".into(),
+        Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = 1".into(),
+        Reschedule::ToggleWaiting => "waiting = NOT waiting".into(),
+    };
+    conn.execute(
+        &format!("UPDATE items SET {set}, updated_at = {NOW} WHERE id = ?1"),
+        [id],
     )
     .map_err(err)?;
     get(conn, id)
@@ -310,6 +356,7 @@ mod tests {
             notes: item.notes.clone(),
             kind: item.kind.clone(),
             show_on: item.show_on.clone(),
+            alarm_time: item.alarm_time.clone(),
             waiting: item.waiting,
             waiting_on: item.waiting_on.clone(),
             later: item.later,
@@ -465,6 +512,48 @@ mod tests {
         .unwrap();
         assert!(!item.later);
         assert_eq!(item.show_on, Some(date));
+    }
+
+    #[test]
+    fn rescheduling_changes_only_the_schedule() {
+        let conn = db();
+        let id = capture(&conn, "x", "notes", None).unwrap().id;
+        let to = |change| reschedule(&conn, id, change).unwrap();
+
+        assert_eq!(to(Reschedule::Today).show_on, Some(day(&conn, "+0 days")));
+        let later = to(Reschedule::Later);
+        assert!(later.later && later.show_on.is_none());
+        let tomorrow = to(Reschedule::Tomorrow);
+        assert!(!tomorrow.later);
+        assert_eq!(tomorrow.show_on, Some(day(&conn, "+1 day")));
+
+        let waiting = to(Reschedule::ToggleWaiting);
+        assert!(waiting.waiting);
+        assert_eq!(waiting.show_on, tomorrow.show_on);
+        assert!(!to(Reschedule::ToggleWaiting).waiting);
+        assert_eq!((waiting.title, waiting.notes), ("x".into(), "notes".into()));
+        assert!(reschedule(&conn, id + 1, Reschedule::Today).is_err());
+    }
+
+    #[test]
+    fn an_alarm_follows_the_date_and_goes_when_it_does() {
+        let conn = db();
+        let item = create(&conn, "x", View::Today).unwrap();
+        let with_alarm = |item: &Item, time: &str| ItemEdit {
+            alarm_time: Some(time.into()),
+            ..edit(item)
+        };
+        for bad in ["9:00", "25:00", "soon"] {
+            assert!(update(&conn, item.id, with_alarm(&item, bad)).is_err());
+        }
+        let item = update(&conn, item.id, with_alarm(&item, "15:00")).unwrap();
+        let item = reschedule(&conn, item.id, Reschedule::Tomorrow).unwrap();
+        assert_eq!(item.alarm_time.as_deref(), Some("15:00"));
+        let undated = ItemEdit {
+            show_on: None,
+            ..edit(&item)
+        };
+        assert_eq!(update(&conn, item.id, undated).unwrap().alarm_time, None);
     }
 
     #[test]

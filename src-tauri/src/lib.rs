@@ -1,6 +1,7 @@
 mod capture;
 mod db;
 mod items;
+mod reminders;
 mod tray;
 
 use std::sync::{Mutex, MutexGuard};
@@ -9,7 +10,7 @@ use rusqlite::Connection;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::Db;
-use items::{Day, Item, ItemEdit, Result, View, ViewCounts};
+use items::{Day, Item, ItemEdit, Reschedule, Result, View, ViewCounts};
 
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
@@ -35,6 +36,13 @@ fn create_item(app: AppHandle, db: State<'_, Db>, title: String, view: View) -> 
 #[tauri::command]
 fn update_item(app: AppHandle, db: State<'_, Db>, id: i64, edit: ItemEdit) -> Result<Item> {
     let item = items::update(&*lock(&db)?, id, edit)?;
+    tray::refresh(&app);
+    Ok(item)
+}
+
+#[tauri::command]
+fn reschedule_item(app: AppHandle, db: State<'_, Db>, id: i64, change: Reschedule) -> Result<Item> {
+    let item = items::reschedule(&*lock(&db)?, id, change)?;
     tray::refresh(&app);
     Ok(item)
 }
@@ -77,12 +85,14 @@ fn hide_capture(app: AppHandle) -> Result<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage::<Db>(Mutex::new(db::open(&dir.join(db::DB_FILE))?));
             capture::setup(app)?;
             tray::setup(app)?;
+            reminders::setup(app)?;
             if cfg!(debug_assertions) {
                 if let Some(main) = app.get_webview_window("main") {
                     main.set_title("Jot (dev)")?;
@@ -105,6 +115,7 @@ pub fn run() {
             view_counts,
             create_item,
             update_item,
+            reschedule_item,
             set_item_done,
             delete_item,
             capture_item,

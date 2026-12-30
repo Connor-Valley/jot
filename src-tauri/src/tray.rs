@@ -8,7 +8,7 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use crate::{capture, db::Db, items};
+use crate::{capture, db::Db, items, reminders};
 
 const ID: &str = "main";
 
@@ -18,6 +18,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         &[
             &MenuItem::with_id(app, "open", "Open Jot", true, None::<&str>)?,
             &MenuItem::with_id(app, "capture", "Quick Capture", true, None::<&str>)?,
+            &MenuItem::with_id(app, "digest", "Show Digest Now", true, None::<&str>)?,
             &MenuItem::with_id(app, "quit", "Quit Jot", true, None::<&str>)?,
         ],
     )?;
@@ -29,6 +30,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .on_menu_event(|app, event| match event.id.as_ref() {
             "open" => capture::report(show_main(app)),
             "capture" => capture::report(capture::show(app)),
+            "digest" => reminders::show_digest(app),
             "quit" => app.exit(0),
             _ => {}
         })

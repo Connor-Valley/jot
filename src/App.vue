@@ -1,8 +1,17 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import ItemDetail from "./ItemDetail.vue";
-import { api, dayLabel, VIEWS, type Item, type ItemEdit, type View } from "./items";
+import {
+  api,
+  dayLabel,
+  timeLabel,
+  VIEWS,
+  type Item,
+  type ItemEdit,
+  type Reschedule,
+  type View,
+} from "./items";
 
 const view = ref<View>("today");
 const items = ref<Item[]>([]);
@@ -11,6 +20,7 @@ const selected = ref<Item | null>(null);
 const newTitle = ref("");
 const error = ref("");
 const loaded = ref(false);
+const detail = ref<InstanceType<typeof ItemDetail>>();
 
 const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
 
@@ -102,17 +112,116 @@ function remove(id: number) {
   });
 }
 
+// Where the selection is in the list, kept when the selected item leaves it.
+let position = 0;
+watch([selected, items], () => {
+  const index = items.value.findIndex((i) => i.id === selected.value?.id);
+  if (index >= 0) position = index;
+});
+
+async function select(item: Item | undefined) {
+  if (!item) return;
+  selected.value = item;
+  await nextTick();
+  document.querySelector("li.selected")?.scrollIntoView({ block: "nearest" });
+}
+
+function step(by: 1 | -1) {
+  const list = items.value;
+  const listed = list.some((i) => i.id === selected.value?.id);
+  // If the selected item has left the list, the next one is now in its place.
+  const next = !selected.value ? 0 : listed || by < 0 ? position + by : position;
+  select(list[Math.max(0, Math.min(next, list.length - 1))]);
+}
+
+/** Runs a shortcut on an item. If that takes it out of the view, the next item is selected. */
+function change(id: number, work: () => Promise<Item>) {
+  run(async () => {
+    const wasListed = items.value.some((i) => i.id === id);
+    const item = await work();
+    if (selected.value?.id === id) selected.value = item;
+    await load();
+    if (selected.value?.id !== id) return;
+    if (!wasListed || items.value.some((i) => i.id === id)) return;
+    selected.value = items.value[Math.min(position, items.value.length - 1)] ?? null;
+  });
+}
+
+function toggleWaiting(item: Item) {
+  if (item.waiting) return change(item.id, () => api.reschedule(item.id, "toggleWaiting"));
+  // Stays selected, to say what it's waiting on.
+  run(async () => {
+    const updated = await api.reschedule(item.id, "toggleWaiting");
+    const stillSelected = selected.value?.id === item.id;
+    if (stillSelected) selected.value = updated;
+    await load();
+    if (stillSelected) await detail.value?.editWaitingOn();
+  });
+}
+
+const RESCHEDULE_KEYS: Record<string, Reschedule> = { t: "today", m: "tomorrow", l: "later" };
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return;
+  if (e.repeat && !e.key.startsWith("Arrow")) return;
+  const target = e.target as HTMLElement;
+  const typing = target.matches("textarea, select, input:not([type=checkbox])");
+  const item = selected.value;
+
+  if (e.key === "Enter" && e.metaKey) {
+    // The add field has its own item in progress.
+    if (!item || item.kind === "note" || target.closest("form")) return;
+    e.preventDefault();
+    change(item.id, () => api.setDone(item.id, item.status === "open"));
+    return;
+  }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (typing) {
+    // Leaves the field, so the single-key shortcuts work again.
+    if (e.key === "Escape") target.blur();
+    return;
+  }
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    step(e.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
+  if (!item || item.status === "done") return;
+
+  const key = e.key.toLowerCase();
+  if (key in RESCHEDULE_KEYS) change(item.id, () => api.reschedule(item.id, RESCHEDULE_KEYS[key]));
+  else if (key === "w") toggleWaiting(item);
+  else if (key === "d") detail.value?.pickDate();
+  else return;
+  e.preventDefault();
+}
+
+/** Opened from a notification. An alarm also selects its item. */
+function showToday(itemId: number | null) {
+  show("today");
+  run(async () => {
+    await load();
+    await select(items.value.find((i) => i.id === itemId));
+  });
+}
+
 // Coming back to the window the next morning should show the new day.
-let stopListening: Promise<UnlistenFn> | undefined;
+let listeners: Promise<UnlistenFn>[] = [];
 onMounted(() => {
   refresh();
   window.addEventListener("focus", refresh);
-  // Sent when quick capture saves an item.
-  stopListening = listen("items-changed", refresh);
+  window.addEventListener("keydown", onKeydown);
+  listeners = [
+    // Sent when quick capture saves an item.
+    listen("items-changed", refresh),
+    // Sent when a notification is clicked.
+    listen<{ itemId: number | null }>("show-today", (e) => showToday(e.payload.itemId)),
+  ];
 });
 onUnmounted(() => {
   window.removeEventListener("focus", refresh);
-  stopListening?.then((stop) => stop());
+  window.removeEventListener("keydown", onKeydown);
+  for (const listener of listeners) listener.then((stop) => stop());
 });
 </script>
 
@@ -161,6 +270,7 @@ onUnmounted(() => {
                 <span v-if="item.waiting" class="meta">
                   Waiting{{ item.waitingOn ? ` on ${item.waitingOn}` : "" }}
                 </span>
+                <span v-if="item.alarmTime" class="meta">Alarm {{ timeLabel(item.alarmTime) }}</span>
                 <span v-if="item.overdue" class="meta overdue">Overdue from {{ dayLabel(item.showOn!) }}</span>
                 <span v-else-if="item.showOn && view !== 'upcoming' && view !== 'today'" class="meta">
                   {{ dayLabel(item.showOn) }}
@@ -174,6 +284,7 @@ onUnmounted(() => {
 
     <ItemDetail
       v-if="selected"
+      ref="detail"
       :key="selected.id"
       :item="selected"
       @save="(edit, moved) => save(selected!.id, edit, moved)"

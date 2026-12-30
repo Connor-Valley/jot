@@ -13,6 +13,8 @@ export interface Item {
   status: "open" | "done";
   /** Local date, YYYY-MM-DD. */
   showOn: string | null;
+  /** Local time, HH:MM, on the `showOn` day. */
+  alarmTime: string | null;
   overdue: boolean;
   waiting: boolean;
   waitingOn: string | null;
@@ -24,8 +26,10 @@ export interface Item {
 
 export type ItemEdit = Pick<
   Item,
-  "title" | "notes" | "kind" | "showOn" | "waiting" | "waitingOn" | "later"
+  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "waiting" | "waitingOn" | "later"
 >;
+
+export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
 
 export const VIEWS: { id: View; label: string; empty: string }[] = [
   { id: "inbox", label: "Inbox", empty: "Inbox is clear." },
@@ -45,6 +49,8 @@ export const api = {
     invoke<void>("capture_item", { title, notes, day }),
   hideCapture: () => invoke<void>("hide_capture"),
   update: (id: number, edit: ItemEdit) => invoke<Item>("update_item", { id, edit }),
+  reschedule: (id: number, change: Reschedule) =>
+    invoke<Item>("reschedule_item", { id, change }),
   setDone: (id: number, done: boolean) => invoke<Item>("set_item_done", { id, done }),
   remove: (id: number) => invoke<void>("delete_item", { id }),
 };
@@ -55,6 +61,15 @@ export function dateIn(n: number): string {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** An HH:MM time the way this Mac writes it, such as "3:00 PM". */
+export function timeLabel(time: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  return new Date(2000, 0, 1, hour, minute).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  });
 }
 
 /** "Today", "Tomorrow", or a short date such as "Fri, Jan 2". */

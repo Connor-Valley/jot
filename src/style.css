@@ -296,3 +296,7 @@ kbd,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.fields kbd + input {
+  margin-left: 4px;
+}
