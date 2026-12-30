@@ -81,8 +81,9 @@ pub fn show_digest(app: &AppHandle) {
                     // macOS hides notifications from the app in front, so give this one time.
                     thread::sleep(Duration::from_secs(5));
                     format!(
-                        "{text} If you didn't get a notification, check that Jot is allowed \
-                         in System Settings > Notifications."
+                        "{text} If you didn't see a notification, click the clock in the menu \
+                         bar. A Focus such as Do Not Disturb holds it there. If it isn't \
+                         there either, allow Jot in System Settings > Notifications."
                     )
                 }
             }

@@ -26,6 +26,7 @@
 - Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
+- A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
 - Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, and opening Jot from Applications.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Those get their own migration in milestone 6, as do item links and full-text search.
