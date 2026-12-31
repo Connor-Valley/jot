@@ -471,6 +471,8 @@ h1 {
 
 .new {
   margin-top: 9px;
+  color: var(--text);
+  background: var(--accent-soft);
 }
 
 .new:hover,
