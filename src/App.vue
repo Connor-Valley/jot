@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import AppIcon, { type IconName } from "./AppIcon.vue";
 import CatFace from "./CatFace.vue";
 import { useColumns } from "./columns";
+import { dropCursor } from "./cursor";
 import { dragRow, type RowDrag } from "./drag";
 import ItemDetail from "./ItemDetail.vue";
 import {
@@ -551,7 +552,7 @@ function showDigest() {
   show("digest");
   // Jot may come forward while someone types elsewhere, so stray keys must not change anything.
   selected.value = null;
-  (document.activeElement as HTMLElement | null)?.blur();
+  dropCursor();
   refresh();
 }
 
