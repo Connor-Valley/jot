@@ -60,8 +60,8 @@ How I actually work (observed from a couple weeks of notes):
 - **Done:** finished items, most recent first.
 - **My lists:** lists you make, such as "Hackathon ideas". Their items stay out of Inbox and Today. `T` also shows one in Today, labelled with its list, and "Back to list" takes it off again.
 - **Notes:** all `note` items. Off unless switched on, or if there are notes already.
-- The dividers between the sidebar, the list and the open item can be dragged, within limits. Jot remembers them, and the window's size and place.
-- Everything except Inbox and Today can be hidden, renamed and reordered. The digest isn't in the sidebar.
+- The dividers between the sidebar, the list and the open item can be dragged, within limits, and the sidebar collapses to icons. Jot remembers them, and the window's size and place.
+- Everything except Inbox and Today can be hidden, renamed and reordered. The digest isn't in the sidebar; an icon on Today opens it.
 
 ### PR tracking (an extra, off by default)
 - **PR open** crosses an item off today and moves it to **In review**, with an optional link. Changes requested puts it back in Today, and Merged completes it. All by hand, with no GitHub connection.
