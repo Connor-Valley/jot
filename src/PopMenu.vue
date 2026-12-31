@@ -5,6 +5,8 @@ export interface MenuItem {
   hint?: string;
   /** Marks the current choice, in a menu that picks one of several. */
   checked?: boolean;
+  /** Shows a dot in a profile's color. */
+  color?: string;
   disabled?: boolean;
   danger?: boolean;
   run: () => void;
@@ -64,7 +66,7 @@ onMounted(() => buttons()[0]?.focus());
         :class="{ danger: item.danger }"
         @click="choose(item)"
       >
-        <span>{{ item.label }}</span>
+        <span><i v-if="item.color" class="profile-dot" :data-color="item.color" />{{ item.label }}</span>
         <kbd v-if="item.hint">{{ item.hint }}</kbd>
       </button>
     </div>

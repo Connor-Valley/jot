@@ -192,6 +192,45 @@ nav {
   font-weight: 900;
 }
 
+/* The profile's name takes the place of Jot's, exactly where that was. */
+.switcher {
+  align-self: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  margin: 5px 0;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.switcher[aria-expanded="true"] {
+  background: var(--side-hover);
+}
+
+.under-switcher {
+  position: fixed;
+  top: 84px;
+  left: 12px;
+  max-height: calc(100vh - 96px);
+}
+
+/* A profile's color. Without one, it's a profile that doesn't exist yet. */
+.profile-dot {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--ring);
+  border-radius: 5px;
+}
+
+.profile-dot[data-color] {
+  background: var(--accent);
+}
+
+.menu .profile-dot {
+  margin-right: 8px;
+}
+
 .side-heading button,
 .side-foot button {
   display: grid;
@@ -314,6 +353,21 @@ nav button:focus-visible {
   top: 1px;
   left: calc(50% + 9px);
   font-size: 11px;
+}
+
+/* Filled in, so it isn't taken for a list. */
+.collapsed .switcher {
+  align-self: center;
+  width: 35px;
+}
+
+.collapsed .switcher .initial {
+  display: grid;
+  place-items: center;
+  width: 31px;
+  height: 31px;
+  border: 2.5px solid currentColor;
+  border-radius: 16px;
 }
 
 .initial {
@@ -668,17 +722,23 @@ li.compact {
   box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
-.inbox-link {
+.digest-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 14px;
+}
+
+.digest-foot button {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 14px;
   padding: 6px 4px;
   font-weight: 700;
   color: var(--muted);
 }
 
-.inbox-link:hover {
+.digest-foot button:hover {
   color: var(--text);
 }
 
@@ -752,6 +812,51 @@ li.compact {
 
 .settings li .pill.danger {
   color: var(--danger);
+}
+
+.settings li:not(.confirm) > .profile-dot {
+  margin-left: 12px;
+}
+
+.settings li.confirm {
+  padding: 12px 14px;
+}
+
+.settings li.confirm form {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.settings li.confirm div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.settings li.confirm input:not([type]) {
+  min-width: 0;
+  padding: 0 14px;
+  background: var(--field);
+  border-radius: 17px;
+}
+
+.settings li .pill:disabled {
+  color: var(--muted);
+  box-shadow: none;
+}
+
+.settings .about {
+  padding: 0 4px 10px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.new-profile {
+  margin-top: 4px;
 }
 
 input.switch[type="checkbox"] {
@@ -1317,6 +1422,5 @@ input.switch[type="checkbox"]:checked::before {
 
 .below-pill {
   top: calc(100% - 10px);
-  left: 22px;
   width: 240px;
 }

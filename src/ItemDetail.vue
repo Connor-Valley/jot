@@ -23,6 +23,8 @@ const props = defineProps<{
   item: Item;
   expanded: boolean;
   lists: { id: number; name: string; shown: boolean }[];
+  /** The profiles it can be moved to. */
+  otherProfiles: { id: number; name: string }[];
   /** Whether tasks can be marked "PR open". */
   prTracking: boolean;
   /** Resolves to the new list's id, or to null if it couldn't be made. */
@@ -34,6 +36,8 @@ const emit = defineEmits<{
   /** Finishes the item, or reopens it with null. */
   close: [closedAs: ClosedAs | null];
   pr: [step: PrStep];
+  /** Moves the item to another profile. */
+  profile: [id: number];
   remove: [];
   toggleExpanded: [];
 }>();
@@ -378,8 +382,11 @@ const moreMenu = computed<MenuItem[][]>(() => {
     { label: props.expanded ? "Back to tasks" : "Fill the window", hint: "⇧⌘F", run: () => emit("toggleExpanded") },
   ];
   if (item.id) rare.push({ label: "Delete", hint: "⌫", danger: true, run: () => emit("remove") });
+  const move: MenuItem[] = item.id
+    ? props.otherProfiles.map(({ id, name }) => ({ label: `Move to ${name}`, run: () => emit("profile", id) }))
+    : [];
   // Nothing to plan while the PR is open.
-  return [finish, item.inReview ? [] : set, rare].filter((group) => group.length);
+  return [finish, item.inReview ? [] : set, move, rare].filter((group) => group.length);
 });
 
 const finishLabel = computed(() =>

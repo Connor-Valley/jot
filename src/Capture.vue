@@ -4,7 +4,7 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import AppIcon from "./AppIcon.vue";
 import CatFace from "./CatFace.vue";
-import { api, listIdOf, nameOf, type Day } from "./items";
+import { api, type Day, type Profile } from "./items";
 import NotesEditor from "./NotesEditor.vue";
 import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
@@ -41,9 +41,19 @@ const lists = ref<Place[]>([]);
 const places = computed(() => [...DAYS, ...lists.value]);
 const place = ref(DAYS[0]);
 const showNotes = ref(false);
-const menuOpen = ref(false);
+const profiles = ref<Profile[]>([]);
+/** The profile picked here, or null to follow the one open in the main window. */
+const pickedProfile = ref<number | null>(null);
+const profile = computed(
+  () => profiles.value.find((p) => p.id === pickedProfile.value) ?? profiles.value.find((p) => p.open),
+);
+const menuOpen = ref<"" | "profile" | "place">("");
+/** Where the button is that opened the menu, to line it up. */
+const menuLeft = ref(0);
 const menuHeight = computed(() => {
-  const rows = places.value.length * MENU_ROW + MENU_PADDING + (lists.value.length ? MENU_GAP : 0);
+  const isPlaces = menuOpen.value === "place";
+  const count = isPlaces ? places.value.length : profiles.value.length;
+  const rows = count * MENU_ROW + MENU_PADDING + (isPlaces && lists.value.length ? MENU_GAP : 0);
   return Math.min(rows, MENU_MAX);
 });
 const boxHeight = computed(() => (showNotes.value ? BOX_WITH_NOTES : BOX));
@@ -60,10 +70,15 @@ async function setNotesShown(shown: boolean) {
   await fitWindow();
 }
 
-async function setMenuOpen(open: boolean) {
-  if (menuOpen.value === open) return;
-  menuOpen.value = open;
+async function setMenuOpen(menu: "" | "profile" | "place") {
+  if (menuOpen.value === menu) return;
+  menuOpen.value = menu;
   await fitWindow();
+}
+
+function toggleMenu(menu: "profile" | "place", e: MouseEvent) {
+  menuLeft.value = (e.currentTarget as HTMLElement).offsetLeft;
+  setMenuOpen(menuOpen.value ? "" : menu);
 }
 
 function fitWindow() {
@@ -83,20 +98,52 @@ const placeMenu = computed<MenuItem[][]>(() => {
   return [all.slice(0, DAYS.length), all.slice(DAYS.length)].filter((group) => group.length);
 });
 
+const profileMenu = computed<MenuItem[][]>(() => [
+  profiles.value.map((p) => ({
+    label: p.name,
+    color: p.color,
+    checked: p.id === profile.value?.id,
+    run: () => pickProfile(p),
+  })),
+]);
+
 function pick(picked: Place) {
   place.value = picked;
-  setMenuOpen(false);
+  leaveMenu();
+}
+
+function pickProfile(picked: Profile) {
+  // Picking the open one goes back to following it.
+  pickedProfile.value = picked.open ? null : picked.id;
+  leaveMenu();
+  loadPlaces();
+}
+
+function nextProfile() {
+  if (profiles.value.length < 2) return;
+  const index = profiles.value.findIndex((p) => p.id === profile.value?.id);
+  pickProfile(profiles.value[(index + 1) % profiles.value.length]);
+}
+
+function leaveMenu() {
+  setMenuOpen("");
   if (showNotes.value) notesEditor.value?.focus();
   else titleInput.value?.focus();
 }
 
-/** The lists in the sidebar, which may have changed since the window was last open. */
-async function loadLists() {
+let latestLoad = 0;
+/** The profiles and the picked one's lists, which may have changed since the window was last open. */
+async function loadPlaces() {
+  const thisLoad = ++latestLoad;
   try {
-    const entries = await api.sidebar();
-    lists.value = entries
-      .filter((e) => e.shown && listIdOf(e.view) !== null)
-      .map((e) => ({ label: nameOf(e), day: null, listId: listIdOf(e.view) }));
+    const all = await api.profiles();
+    const target = all.find((p) => p.id === pickedProfile.value) ?? all.find((p) => p.open)!;
+    const found = await api.profileLists(target.id);
+    // Another profile was picked in the meantime.
+    if (thisLoad !== latestLoad) return;
+    profiles.value = all;
+    document.documentElement.dataset.color = target.color;
+    lists.value = found.map((list) => ({ label: list.name, day: null, listId: list.id }));
     // Also picks up a new name, or goes back to Inbox if the list is gone.
     place.value = places.value.find(isPicked) ?? DAYS[0];
   } catch (e) {
@@ -114,8 +161,9 @@ async function close() {
   title.value = "";
   notes.value = "";
   place.value = DAYS[0];
+  pickedProfile.value = null;
   error.value = "";
-  await setMenuOpen(false);
+  await setMenuOpen("");
   await setNotesShown(false);
   titleInput.value?.focus();
   await api.hideCapture();
@@ -127,7 +175,9 @@ async function save() {
   try {
     // An empty capture is just a way out.
     if (title.value.trim() || notes.value.trim()) {
-      await api.capture(title.value, notes.value, place.value.day, place.value.listId);
+      if (!profile.value) await loadPlaces();
+      const { day, listId } = place.value;
+      await api.capture(title.value, notes.value, day, listId, profile.value!.id);
     }
     await close();
   } catch (e) {
@@ -143,6 +193,9 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") {
     e.preventDefault();
     close();
+  } else if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "p") {
+    e.preventDefault();
+    if (!e.repeat) nextProfile();
   } else if (e.metaKey && /^[1-9]$/.test(e.key)) {
     e.preventDefault();
     const picked = places.value[Number(e.key) - 1];
@@ -175,13 +228,13 @@ function onPasteTitle(e: ClipboardEvent) {
 }
 
 function onFocus() {
-  loadLists();
-  setMenuOpen(false);
+  loadPlaces();
+  setMenuOpen("");
   if (!inNotes(document.activeElement)) titleInput.value?.focus();
 }
 
 onMounted(() => {
-  loadLists();
+  loadPlaces();
   window.addEventListener("keydown", onKeydown);
   window.addEventListener("focus", onFocus);
 });
@@ -214,11 +267,24 @@ onUnmounted(() => {
       />
       <div class="capture-bar">
         <button
+          v-if="profiles.length > 1 && profile"
+          type="button"
+          class="pill"
+          :aria-label="`Profile: ${profile.name}`"
+          title="Profile (⌘P for the next one)"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen === 'profile'"
+          @click="toggleMenu('profile', $event)"
+        >
+          <span class="profile-dot" :data-color="profile.color" />
+          <span class="name">{{ profile.name }}</span> <AppIcon name="down" :size="14" :weight="3" />
+        </button>
+        <button
           type="button"
           class="pill"
           aria-haspopup="menu"
-          :aria-expanded="menuOpen"
-          @click="setMenuOpen(!menuOpen)"
+          :aria-expanded="menuOpen === 'place'"
+          @click="toggleMenu('place', $event)"
         >
           <span class="name">{{ place.label }}</span> <AppIcon name="down" :size="14" :weight="3" />
         </button>
@@ -230,10 +296,11 @@ onUnmounted(() => {
       <PopMenu
         v-if="menuOpen"
         class="below-pill"
-        label="Where it goes"
-        :style="{ maxHeight: `${menuHeight}px` }"
-        :groups="placeMenu"
-        @close="setMenuOpen(false)"
+        :key="menuOpen"
+        :label="menuOpen === 'place' ? 'Where it goes' : 'Profile'"
+        :style="{ maxHeight: `${menuHeight}px`, left: `${menuLeft}px` }"
+        :groups="menuOpen === 'place' ? placeMenu : profileMenu"
+        @close="setMenuOpen('')"
       />
     </div>
   </div>

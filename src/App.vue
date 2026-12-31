@@ -8,6 +8,8 @@ import { useColumns } from "./columns";
 import { dropCursor } from "./cursor";
 import { dragRow, type RowDrag } from "./drag";
 import ItemDetail from "./ItemDetail.vue";
+import PopMenu, { type MenuItem } from "./PopMenu.vue";
+import ProfileSettings from "./ProfileSettings.vue";
 import {
   api,
   blankItem,
@@ -23,6 +25,7 @@ import {
   listView,
   nameOf,
   prSinceLabel,
+  showColor,
   sinceLabel,
   timeLabel,
   usualName,
@@ -30,6 +33,7 @@ import {
   type ClosedAs,
   type Item,
   type ItemEdit,
+  type Profile,
   type PrStep,
   type Reschedule,
   type SidebarEntry,
@@ -41,6 +45,14 @@ const view = ref<View>("today");
 const items = ref<Item[]>([]);
 /** Everything the sidebar can show, in order. */
 const entries = ref<SidebarEntry[]>([]);
+const profiles = ref<Profile[]>([]);
+/** The one everything here is about. */
+const profile = computed(() => profiles.value.find((p) => p.open));
+const otherProfiles = computed(() => profiles.value.filter((p) => !p.open));
+/** With only one, Jot looks the way it would without profiles. */
+const hasProfiles = computed(() => profiles.value.length > 1);
+const switching = ref(false);
+const profileSettings = ref<InstanceType<typeof ProfileSettings>>();
 const selected = ref<Item | null>(null);
 const error = ref("");
 const notice = ref("");
@@ -100,7 +112,7 @@ function startBlank() {
 }
 
 /** The dev version looks the same otherwise, but has its own notes. */
-const appName = import.meta.env.DEV ? "Jot (dev)" : "Jot";
+const isDev = import.meta.env.DEV;
 
 const entryOf = (view: View) => entries.value.find((e) => e.view === view);
 const viewName = (view: View) => {
@@ -121,7 +133,7 @@ const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
 const title = computed(() => {
-  if (settingsOpen.value) return "Settings";
+  if (settingsOpen.value) return hasProfiles.value ? `Settings for ${profile.value?.name}` : "Settings";
   return view.value === "digest" ? greeting() : viewName(view.value);
 });
 
@@ -222,8 +234,10 @@ function run(work: () => Promise<void>) {
 
 async function load() {
   const target = view.value;
-  const [list, sidebar] = await Promise.all([api.list(target), api.sidebar()]);
+  const [list, sidebar, all] = await Promise.all([api.list(target), api.sidebar(), api.profiles()]);
   entries.value = sidebar;
+  profiles.value = all;
+  if (profile.value) showColor(profile.value.color);
   if (target !== view.value) return;
   items.value = list;
   loaded.value = true;
@@ -242,8 +256,80 @@ function show(next: View) {
   refresh();
 }
 
+/** Leaves everything that's about the open profile behind, for its Today or another's. */
+function clearView() {
+  view.value = "today";
+  items.value = [];
+  loaded.value = false;
+  selected.value = null;
+  movedItem.value = null;
+  newList.value = null;
+  notice.value = "";
+}
+
+function openProfile(id: number) {
+  if (id === profile.value?.id) return;
+  clearView();
+  run(async () => {
+    await api.openProfile(id);
+    await load();
+  });
+}
+
+/** Makes a profile and opens it. Resolves to whether that worked. */
+function createProfile(name: string) {
+  return new Promise<boolean>((resolve) => {
+    run(async () => {
+      try {
+        await api.openProfile(await api.createProfile(name));
+        settingsOpen.value = false;
+        clearView();
+        await load();
+        resolve(true);
+      } finally {
+        resolve(false);
+      }
+    });
+  });
+}
+
+async function startNewProfile() {
+  if (!settingsOpen.value) toggleSettings();
+  await nextTick();
+  await profileSettings.value?.startNew();
+}
+
+const profileMenu = computed<MenuItem[][]>(() => [
+  profiles.value.map((p) => ({ label: p.name, color: p.color, checked: p.open, run: () => openProfile(p.id) })),
+  [{ label: "New profile…", run: startNewProfile }],
+]);
+
+/** Moves an item to another profile. The next item is selected in its place. */
+function moveToProfile(item: Item, id: number) {
+  run(async () => {
+    const place = items.value.findIndex((i) => i.id === item.id);
+    const moved = await api.setProfile(item.id, id);
+    const wasOpen = selected.value?.id === item.id;
+    if (wasOpen) selected.value = null;
+    await load();
+    const left = items.value;
+    if (wasOpen && !selected.value && place >= 0) await select(left[Math.min(place, left.length - 1)]);
+    movedItem.value = moved;
+  });
+}
+
+/** Where an item that just left the view is now. */
+function placeOf(item: Item) {
+  const other = otherProfiles.value.find((p) => p.id === item.profileId);
+  return other ? other.name : viewName(homeView(item));
+}
+
 /** Switches to the view an item is in now, keeping it selected and its editor open. */
 async function follow(item: Item) {
+  if (item.profileId !== profile.value?.id) {
+    clearView();
+    await api.openProfile(item.profileId);
+  }
   settingsOpen.value = false;
   view.value = homeView(item);
   items.value = [];
@@ -694,6 +780,12 @@ function showAlarm(itemId: number | null) {
   show("today");
   notice.value = "";
   run(async () => {
+    // Alarms ring in every profile.
+    const item = itemId ? await api.get(itemId).catch(() => null) : null;
+    if (item && item.profileId !== profile.value?.id) {
+      clearView();
+      await api.openProfile(item.profileId);
+    }
     await load();
     await select(items.value.find((i) => i.id === itemId));
   });
@@ -738,7 +830,23 @@ onUnmounted(() => {
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
-      <div class="side-heading app-name">{{ appName }}</div>
+      <button
+        v-if="hasProfiles"
+        type="button"
+        class="nav switcher"
+        :aria-label="`Profile: ${profile?.name}`"
+        :title="collapsed ? profile?.name : 'Switch profile'"
+        aria-haspopup="menu"
+        :aria-expanded="switching"
+        @click="switching = !switching"
+      >
+        <span v-if="collapsed" class="initial">{{ initial(profile?.name ?? "") }}</span>
+        <template v-else>
+          <span class="name">{{ profile?.name }}{{ isDev ? " (dev)" : "" }}</span>
+          <AppIcon name="down" :weight="2.8" />
+        </template>
+      </button>
+      <div v-else class="side-heading app-name">{{ isDev ? "Jot (dev)" : "Jot" }}</div>
       <div class="views">
         <template v-for="group in ['views', 'lists']" :key="group">
           <div v-if="group === 'lists'" class="side-heading">
@@ -803,7 +911,7 @@ onUnmounted(() => {
         <div>
           <h1>{{ title }}</h1>
           <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">
-            {{ longDate() }}
+            {{ longDate() }}<template v-if="view === 'digest' && hasProfiles"> · {{ profile?.name }}</template>
             <button
               v-if="view === 'today'"
               type="button"
@@ -823,7 +931,7 @@ onUnmounted(() => {
         <span>{{ notice }}</span> <button type="button" @click="notice = ''">Dismiss</button>
       </p>
       <p v-if="movedItem" class="notice" role="status">
-        <span>“{{ movedItem.title }}” moved to {{ viewName(homeView(movedItem)) }}.</span>
+        <span>“{{ movedItem.title }}” moved to {{ placeOf(movedItem) }}.</span>
         <button type="button" @click="showMoved">Show</button>
       </p>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
@@ -837,7 +945,16 @@ onUnmounted(() => {
         @arrange="arrange"
         @remove="deleteList"
         @pr-tracking="setPrTracking"
-      />
+      >
+        <ProfileSettings
+          ref="profileSettings"
+          :profiles="profiles"
+          :create-profile="createProfile"
+          @open="openProfile"
+          @rename="(id, name) => changeSidebar(() => api.renameProfile(id, name))"
+          @remove="(id, name) => changeSidebar(() => api.deleteProfile(id, name))"
+        />
+      </SidebarSettings>
       <div v-else class="list">
         <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ emptyText(view) }}</p>
         <ul v-if="blankPlace === 'top'">
@@ -919,15 +1036,16 @@ onUnmounted(() => {
             <li class="selected blank">New item</li>
           </ul>
         </section>
-        <button
-          v-if="view === 'digest' && inboxCount"
-          type="button"
-          class="inbox-link"
-          @click="show('inbox')"
-        >
-          <AppIcon name="inbox" />
-          {{ inboxCount }} {{ inboxCount === 1 ? "item" : "items" }} in Inbox without a date
-        </button>
+        <div v-if="view === 'digest'" class="digest-foot">
+          <button v-if="inboxCount" type="button" @click="show('inbox')">
+            <AppIcon name="inbox" />
+            {{ inboxCount }} {{ inboxCount === 1 ? "item" : "items" }} in Inbox without a date
+          </button>
+          <button v-for="p in otherProfiles.filter((p) => p.today)" :key="p.id" type="button" @click="openProfile(p.id)">
+            <span class="profile-dot" :data-color="p.color" />
+            {{ p.today }} for today in {{ p.name }}
+          </button>
+        </div>
       </div>
       <p v-if="deleted !== null" class="toast" role="status">
         <span class="name">Deleted “{{ deleted }}”</span>
@@ -942,12 +1060,14 @@ onUnmounted(() => {
       :item="shown"
       :expanded="expanded"
       :lists="lists"
+      :other-profiles="otherProfiles"
       :pr-tracking="prTracking"
       :create-list="createList"
       @focusin="startBlank"
       @save="(edit, moved) => save(shown!.id, edit, moved)"
       @close="(closedAs) => close(shown!.id, closedAs)"
       @pr="(step) => setPr(shown!, step)"
+      @profile="(id) => moveToProfile(shown!, id)"
       @remove="remove(shown!)"
       @toggle-expanded="setExpanded(!expanded)"
     />
@@ -958,6 +1078,15 @@ onUnmounted(() => {
           : "Pick an item to see its notes."
       }}
     </p>
+
+    <!-- Out here because the sidebar cuts off what's wider. -->
+    <PopMenu
+      v-if="switching"
+      class="under-switcher"
+      label="Profiles"
+      :groups="profileMenu"
+      @close="switching = false"
+    />
 
     <!-- Last, so they're above the columns. Arrow keys move them too. -->
     <div

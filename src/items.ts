@@ -34,6 +34,7 @@ export interface Item {
   later: boolean;
   /** One of the user's own lists. */
   listId: number | null;
+  profileId: number;
   prState: PrStep | "merged" | null;
   prLink: string | null;
   /** Its PR is open, so there's nothing to do for now. Never with PR tracking off. */
@@ -55,6 +56,20 @@ export interface SidebarEntry {
   name: string | null;
   shown: boolean;
   count: number;
+}
+
+/** Such as Work or Personal, with its own items, lists, sidebar, extras and color. */
+export interface Profile {
+  id: number;
+  name: string;
+  /** One of the colors in theme.css. */
+  color: string;
+  /** The one everything shows. */
+  open: boolean;
+  /** How many items are on its Today. */
+  today: number;
+  /** How many items it has in all, finished ones too. */
+  items: number;
 }
 
 export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
@@ -93,6 +108,16 @@ export const api = {
     const entries = await invoke<(Omit<SidebarEntry, "view"> & { view: RustView })[]>("sidebar");
     return entries.map((entry) => ({ ...entry, view: fromRust(entry.view) }));
   },
+  /** Every profile, oldest first. The other calls are about the open one. */
+  profiles: () => invoke<Profile[]>("profiles"),
+  /** Makes a profile, but doesn't open it yet. */
+  createProfile: (name: string) => invoke<number>("create_profile", { name }),
+  openProfile: (id: number) => invoke<void>("open_profile", { id }),
+  renameProfile: (id: number, name: string) => invoke<void>("rename_profile", { id, name }),
+  /** Deletes a profile with everything in it. Takes its name, to be sure. */
+  deleteProfile: (id: number, name: string) => invoke<void>("delete_profile", { id, name }),
+  /** The lists in any profile's sidebar. */
+  profileLists: (profile: number) => invoke<{ id: number; name: string }[]>("profile_lists", { profile }),
   createList: (name: string) => invoke<number>("create_list", { name }),
   /** Deletes a list but not its items. */
   deleteList: (id: number) => invoke<void>("delete_list", { id }),
@@ -104,8 +129,10 @@ export const api = {
   /** In review is only in the sidebar's entries while it's on. */
   setPrTracking: (on: boolean) => invoke<void>("set_pr_tracking", { on }),
   create: (title: string, view: View) => invoke<Item>("create_item", { title, view: toRust(view) }),
-  capture: (title: string, notes: string, day: Day | null, listId: number | null) =>
-    invoke<void>("capture_item", { title, notes, day, listId }),
+  /** An item from any profile. */
+  get: (id: number) => invoke<Item>("get_item", { id }),
+  capture: (title: string, notes: string, day: Day | null, listId: number | null, profile: number) =>
+    invoke<void>("capture_item", { title, notes, day, listId, profile }),
   hideCapture: () => invoke<void>("hide_capture"),
   update: (id: number, edit: ItemEdit) => invoke<Item>("update_item", { id, edit }),
   reschedule: (id: number, change: Reschedule) =>
@@ -115,12 +142,20 @@ export const api = {
     invoke<void>("move_today_item", { id, before }),
   /** Puts a task in In review, or back on Today because changes were requested. */
   setPr: (id: number, state: PrStep) => invoke<Item>("set_item_pr", { id, state }),
+  /** Moves an item to another profile, out of its list. */
+  setProfile: (id: number, profile: number) => invoke<Item>("set_item_profile", { id, profile }),
   /** Finishes an item, or reopens it with null. */
   close: (id: number, closedAs: ClosedAs | null) => invoke<Item>("close_item", { id, closedAs }),
   remove: (id: number, undoable: boolean) => invoke<void>("delete_item", { id, undoable }),
   /** Brings back the item deleted last, or null if there's none. Jot forgets them when it quits. */
   undoDelete: () => invoke<Item | null>("undo_delete"),
 };
+
+/** Gives the window a profile's color, and remembers it so the next launch starts with it. */
+export function showColor(color: string) {
+  document.documentElement.dataset.color = color;
+  localStorage.setItem("color", color);
+}
 
 /** The local date `n` days from now, as YYYY-MM-DD. */
 export function dateIn(n: number): string {
@@ -152,6 +187,7 @@ export function blankItem(view: View): Item {
     waitingOn: null,
     later: view === "later",
     listId: listIdOf(view),
+    profileId: 0,
     prState: null,
     prLink: null,
     inReview: false,

@@ -1,5 +1,7 @@
-/* Every color in Jot, for light and dark. A new color scheme only has to set these. */
-:root {
+/* Every color in Jot, for light and dark. A new color scheme only has to set these.
+   Pink is the first profile's. The ones below change only what gives a profile its color. */
+:root,
+[data-color="pink"] {
   color-scheme: light dark;
 
   /* The accent, and what's written on it. */
@@ -38,4 +40,72 @@
 
   --cat: #0e0d14;
   --cat-eyes: #e9ff4f;
+}
+
+[data-color="blue"] {
+  --accent: #74b4ff;
+  --on-accent: #07162a;
+  --accent-soft: light-dark(#c3dcf9, #2f4a6e);
+  --side: light-dark(#74b4ff, #14315a);
+  --side-text: light-dark(#07162a, #c4deff);
+  --side-active: light-dark(#17121a, #74b4ff);
+  --side-active-text: light-dark(#ffffff, #07162a);
+  --bg: light-dark(#eaf3ff, #10141c);
+  --card: light-dark(#ffffff, #1b2230);
+  --field: light-dark(#f3f6fa, #141924);
+  --menu: light-dark(#ffffff, #283246);
+  --line: light-dark(#e2eaf4, #3b475d);
+  --ring: light-dark(#a4b1c1, #6b7a90);
+  --muted: light-dark(#5f6a78, #a5b1c2);
+}
+
+[data-color="green"] {
+  --accent: #5cc98a;
+  --on-accent: #06180f;
+  --accent-soft: light-dark(#bfe6cf, #2c5a42);
+  --side: light-dark(#5cc98a, #123a28);
+  --side-text: light-dark(#06180f, #bff0d3);
+  --side-active: light-dark(#17121a, #5cc98a);
+  --side-active-text: light-dark(#ffffff, #06180f);
+  --bg: light-dark(#eaf8f0, #0f1613);
+  --card: light-dark(#ffffff, #1a2520);
+  --field: light-dark(#f3f8f5, #131b17);
+  --menu: light-dark(#ffffff, #27362f);
+  --line: light-dark(#e0efe6, #3a4c43);
+  --ring: light-dark(#a3b5ab, #6a7e73);
+  --muted: light-dark(#5c6b62, #a3b3a9);
+}
+
+[data-color="violet"] {
+  --accent: #b394ff;
+  --on-accent: #120a26;
+  --accent-soft: light-dark(#d9cbfa, #4a3a78);
+  --side: light-dark(#b394ff, #2c1d57);
+  --side-text: light-dark(#120a26, #dccfff);
+  --side-active: light-dark(#17121a, #b394ff);
+  --side-active-text: light-dark(#ffffff, #120a26);
+  --bg: light-dark(#f3eeff, #13111c);
+  --card: light-dark(#ffffff, #211d2f);
+  --field: light-dark(#f6f4fb, #181523);
+  --menu: light-dark(#ffffff, #312b45);
+  --line: light-dark(#e9e3f6, #463e5f);
+  --ring: light-dark(#aea5c2, #776d8f);
+  --muted: light-dark(#675f78, #afa8c4);
+}
+
+[data-color="amber"] {
+  --accent: #f5b04c;
+  --on-accent: #1f1302;
+  --accent-soft: light-dark(#f3d9ac, #5f4720);
+  --side: light-dark(#f5b04c, #452c08);
+  --side-text: light-dark(#1f1302, #ffe0ad);
+  --side-active: light-dark(#17121a, #f5b04c);
+  --side-active-text: light-dark(#ffffff, #1f1302);
+  --bg: light-dark(#fdf4e6, #17130d);
+  --card: light-dark(#ffffff, #262019);
+  --field: light-dark(#faf6ee, #1b1711);
+  --menu: light-dark(#ffffff, #383025);
+  --line: light-dark(#f3e9d8, #50452f);
+  --ring: light-dark(#b9ac98, #7f735d);
+  --muted: light-dark(#6f6353, #b8aa94);
 }

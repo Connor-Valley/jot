@@ -161,5 +161,6 @@ function remove(view: View) {
         </li>
       </ul>
     </section>
+    <slot />
   </div>
 </template>
