@@ -171,11 +171,14 @@ main {
   padding-top: 22px;
 }
 
+/* As tall with a date under the title as without, so nothing moves between views. */
 .heading {
   display: flex;
-  align-items: center;
+  flex: none;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
+  min-height: 67px;
   padding: 0 14px 13px 22px;
   cursor: default;
 }
@@ -204,6 +207,10 @@ h1 {
   color: var(--on-accent);
   background: var(--accent);
   border-radius: 18px;
+}
+
+.new {
+  margin-top: 9px;
 }
 
 .new:hover,
