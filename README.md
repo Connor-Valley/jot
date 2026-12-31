@@ -22,10 +22,12 @@ A small, fast notes and to-do app for macOS.
 ## Features
 
 - **Quick capture:** press `Cmd+Shift+J` in almost any app, type, and press Enter. You're back to what you were doing.
-- **Things come back on their day:** give an item a date and it stays out of the way until then.
+- **Things come back on their day:** give an item a date and it waits in Later until then.
 - **A Today list that rolls:** whatever you don't finish is there tomorrow, in the order you put it. Add a due date only when something really has one.
 - **Morning digest:** at 9:00, Jot opens a summary of any missed due dates, what's for today and what you're waiting on.
+- **Your own lists:** for anything that isn't for today, such as hackathon ideas. They stay out of Inbox and Today until you want them there.
 - **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
+- **A sidebar you can change:** hide, rename and reorder what's in it, or collapse it to just icons.
 - **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted. Click a link to open it, or paste one over selected text to turn that text into the link.
 - **Optional alarms:** for the few things that need an exact time.
 - **Menu bar icon:** shows how many items are left today.
@@ -34,7 +36,7 @@ A small, fast notes and to-do app for macOS.
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/capture-dark.png">
-  <img src="docs/images/capture-light.png" width="560" alt="The quick capture window, with a title, two lines of notes, and a choice of Inbox, Today or Tomorrow">
+  <img src="docs/images/capture-light.png" width="560" alt="The quick capture window, with a title, two lines of notes, and a menu for where it goes">
 </picture>
 </div>
 
@@ -65,9 +67,18 @@ In quick capture:
 | `Enter` | Save |
 | `Shift+Enter` | Add notes, then new lines |
 | `Cmd+1` / `Cmd+2` / `Cmd+3` | Choose Inbox / Today / Tomorrow |
+| `Cmd+4` to `Cmd+9` | Choose one of your lists |
 | `Escape` | Discard |
 
-In the main window, with an item selected:
+In the main window:
+
+| Keys | What it does |
+|---|---|
+| `Cmd+N` | New item |
+| `Cmd+,` | Open or close Settings |
+| `Ctrl+Cmd+S` | Collapse or expand the sidebar |
+
+With an item selected:
 
 | Keys | What it does |
 |---|---|
@@ -76,7 +87,8 @@ In the main window, with an item selected:
 | `T` / `M` | Move to today / tomorrow |
 | `D` | Pick a date |
 | `W` | Mark as waiting, or stop waiting |
-| `L` | Move to Later |
+| `L` | Move to Later, or back to its list |
+| `X` | Close as not planned |
 | `Cmd+Enter` | Complete or reopen |
 | `Cmd+Shift+F` | Expand the item to fill the window, or go back |
 | `Escape` | Leave a text field, so the single-letter keys work again |
@@ -93,9 +105,9 @@ Everything is in one SQLite database on your Mac, at `~/Library/Application Supp
 
 ## What's next
 
-- Your own lists, pull request tracking, and separate work and personal profiles
+- Pull request tracking, and separate work and personal profiles
 - Links between items, and search
-- A settings screen, launch at login, and export
+- Changing the shortcuts and digest time, launch at login, and export
 
 ## Build from source
 
