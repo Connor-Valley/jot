@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { api, type Day } from "./items";
+import NotesEditor from "./NotesEditor.vue";
 
 // Matches the window's starting size in capture.rs.
 const WIDTH = 560;
@@ -22,7 +23,9 @@ const showNotes = ref(false);
 const error = ref("");
 const saving = ref(false);
 const titleInput = ref<HTMLInputElement>();
-const notesInput = ref<HTMLTextAreaElement>();
+const notesEditor = ref<InstanceType<typeof NotesEditor>>();
+/** Changes when notes are replaced from outside the editor, to start it over with them. */
+const notesKey = ref(0);
 
 async function setNotesShown(shown: boolean) {
   if (showNotes.value === shown) return;
@@ -33,7 +36,7 @@ async function setNotesShown(shown: boolean) {
 async function openNotes() {
   await setNotesShown(true);
   await nextTick();
-  notesInput.value?.focus();
+  notesEditor.value?.focus();
 }
 
 async function close() {
@@ -75,12 +78,14 @@ function onKeydown(e: KeyboardEvent) {
     if (!e.shiftKey) {
       e.preventDefault();
       save();
-    } else if (e.target !== notesInput.value) {
+    } else if (!inNotes(e.target)) {
       e.preventDefault();
       openNotes();
     }
   }
 }
+
+const inNotes = (target: EventTarget | null) => !!(target as HTMLElement | null)?.closest?.(".notes");
 
 /** The first pasted line is the title and the rest becomes notes, exactly as copied. */
 function onPasteTitle(e: ClipboardEvent) {
@@ -90,11 +95,12 @@ function onPasteTitle(e: ClipboardEvent) {
   e.preventDefault();
   title.value = text.slice(0, lineEnd);
   notes.value = text.slice(lineEnd + 1) + notes.value;
+  notesKey.value++;
   openNotes();
 }
 
 function onFocus() {
-  if (document.activeElement !== notesInput.value) titleInput.value?.focus();
+  if (!inNotes(document.activeElement)) titleInput.value?.focus();
 }
 
 onMounted(() => {
@@ -118,13 +124,13 @@ onUnmounted(() => {
       autofocus
       @paste="onPasteTitle"
     />
-    <textarea
+    <NotesEditor
       v-if="showNotes"
-      ref="notesInput"
-      v-model="notes"
-      aria-label="Notes"
-      placeholder="Notes"
-      spellcheck="false"
+      ref="notesEditor"
+      :key="notesKey"
+      :text="notes"
+      enter-saves
+      @change="notes = $event"
     />
     <div class="capture-bar">
       <button

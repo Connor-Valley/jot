@@ -1,7 +1,15 @@
 // CodeMirror setup for item notes. Everything here only styles the text: what's
 // stored is always exactly what was typed or pasted.
 
-import { history, indentWithTab, insertNewlineKeepIndent, redo, standardKeymap, undo } from "@codemirror/commands";
+import {
+  history,
+  indentLess,
+  indentMore,
+  insertNewlineKeepIndent,
+  redo,
+  standardKeymap,
+  undo,
+} from "@codemirror/commands";
 import { json, jsonLanguage } from "@codemirror/lang-json";
 import {
   deleteMarkupBackward,
@@ -10,7 +18,16 @@ import {
 } from "@codemirror/lang-markdown";
 import { HighlightStyle, indentUnit, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { languages } from "@codemirror/language-data";
-import { EditorState, Prec, type Extension, type Range, type StateCommand } from "@codemirror/state";
+import {
+  type ChangeSpec,
+  countColumn,
+  EditorState,
+  Prec,
+  type Extension,
+  type Line,
+  type Range,
+  type StateCommand,
+} from "@codemirror/state";
 import {
   Decoration,
   type DecorationSet,
@@ -146,9 +163,45 @@ class Bullet extends WidgetType {
   }
 }
 
+/** The address to open for a link as written, or null if it isn't one for a browser or mail app. */
+function linkTarget(written: string) {
+  const url = written.replace(/^<|>$/g, "").replace(/\\([!-/:-@[-`{-~])/g, "$1");
+  if (/^(https?:\/\/|mailto:)/i.test(url)) return url;
+  if (/^www\./i.test(url)) return `https://${url}`;
+  return /^[^\s/:@]+@[^\s/:@]+$/.test(url) ? `mailto:${url}` : null;
+}
+
+function linkMark(written: string) {
+  const url = linkTarget(written);
+  return Decoration.mark({
+    class: "cm-link",
+    attributes: url ? { "data-url": url, title: url } : undefined,
+  });
+}
+
+let ruler: CanvasRenderingContext2D | null = null;
+
+/** How wide text is in the notes font, which is the same as the rest of the app's. */
+function textWidth(text: string) {
+  if (!ruler) {
+    ruler = document.createElement("canvas").getContext("2d")!;
+    ruler.font = getComputedStyle(document.body).font;
+  }
+  return ruler.measureText(text).width;
+}
+
+/** Leading whitespace with any tabs written as spaces. */
+const asSpaces = (indent: string) => " ".repeat(countColumn(indent, 4));
+
+// The checkbox's size and margin in style.css.
+const CHECKBOX_WIDTH = 16;
+
+/** Lines up the wrapped part of a line with where its text starts. */
+const hang = (width: number) =>
+  Decoration.line({ class: "cm-hang", attributes: { style: `--hang: ${Math.min(width, 200).toFixed(2)}px` } });
+
 const hidden = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new Bullet() });
-const link = Decoration.mark({ class: "cm-link" });
 const lineStyle = (name: string) => Decoration.line({ class: name });
 const codeLine = lineStyle("cm-code");
 const doneLine = lineStyle("cm-done");
@@ -167,6 +220,9 @@ function decorate(view: EditorView): DecorationSet {
     const line = doc.lineAt(pos);
     return editing(line.from, line.to);
   };
+  /** Lines whose wrapping is already taken care of. */
+  const placed = new Set<number>();
+  const code = new Set<number>();
   const styleLine = (style: Decoration, pos: number) => found.push(style.range(doc.lineAt(pos).from));
   const replace = (from: number, to: number, how = hidden) => {
     // A plugin may not hide line breaks.
@@ -195,6 +251,7 @@ function decorate(view: EditorView): DecorationSet {
             const end = Math.min(node.to, to);
             for (let pos = Math.max(node.from, from); pos <= end; pos = doc.lineAt(pos).to + 1) {
               styleLine(codeLine, pos);
+              code.add(doc.lineAt(pos).from);
             }
             if (name === "FencedCode" && !editing(node.from, node.to)) hideMarks(node, "CodeMark", "CodeInfo");
             return false;
@@ -208,14 +265,21 @@ function decorate(view: EditorView): DecorationSet {
           case "Link": {
             // Without an address it's just text in brackets.
             const [open, close] = node.getChildren("LinkMark");
-            if (!node.getChild("URL") || !close || open.to === close.from) return;
-            found.push(link.range(open.to, close.from));
-            if (!editing(node.from, node.to)) {
+            const url = node.getChild("URL");
+            if (!url || !close || open.to === close.from) return;
+            found.push(linkMark(doc.sliceString(url.from, url.to)).range(open.to, close.from));
+            // Right after the link doesn't count, so one that was just pasted looks finished.
+            if (!editing(node.from, node.to - 1)) {
               replace(open.from, open.to);
               replace(close.from, node.to);
             }
             return;
           }
+          case "URL":
+            // The address of a [text](address) link is only for editing.
+            if (node.parent?.name === "Link" || node.parent?.name === "Image") return;
+            found.push(linkMark(doc.sliceString(node.from, node.to)).range(node.from, node.to));
+            return;
           case "HeaderMark":
             if (editingLine(node.from)) return;
             // A closing "##" has its space in front.
@@ -236,13 +300,28 @@ function decorate(view: EditorView): DecorationSet {
             if (!mark) return;
             const isBullet = node.parent?.name === "BulletList";
             const box = node.getChild("Task")?.getChild("TaskMarker");
+            const markText = doc.sliceString(mark.from, mark.to);
+            const line = doc.lineAt(mark.from);
+            let before = doc.sliceString(line.from, mark.from);
+            if (!editingLine(mark.from)) before = before.replace(/> ?/g, "");
+            before = before.replace(/^[ \t]+/, asSpaces);
+            /** `marker` is what's shown between the indent and the text. */
+            const place = (marker: string, extra = 0) => {
+              // In "- - text" the inner item starts on a line that's already placed.
+              if (placed.has(line.from)) return;
+              placed.add(line.from);
+              styleLine(hang(textWidth(`${before}${marker} `) + extra), line.from);
+            };
             if (!box) {
-              if (isBullet && !editing(mark.from, mark.to)) replace(mark.from, mark.to, bullet);
+              const asBullet = isBullet && !editing(mark.from, mark.to);
+              if (asBullet) replace(mark.from, mark.to, bullet);
+              place(asBullet ? "•" : markText);
               return;
             }
             const checked = doc.sliceString(box.from + 1, box.from + 2) !== " ";
             if (checked) styleLine(doneLine, box.from);
-            if (editing(mark.from, box.to)) return;
+            if (editing(mark.from, box.to)) return place(doc.sliceString(mark.from, box.to));
+            place(isBullet ? "" : `${markText} `, CHECKBOX_WIDTH);
             const start = isBullet ? mark.from : box.from;
             const widget = new Checkbox(checked, box.from + 1 - start);
             replace(start, box.to, Decoration.replace({ widget }));
@@ -250,6 +329,21 @@ function decorate(view: EditorView): DecorationSet {
         }
       },
     });
+    for (let pos = from; pos <= to; pos = doc.lineAt(pos).to + 1) {
+      const line = doc.lineAt(pos);
+      const indent = /^[ \t]*/.exec(line.text)![0];
+      if (!indent || code.has(line.from)) continue;
+      const width = textWidth(asSpaces(indent));
+      // Tab stops would move with the hanging indent, so tabs get a set width instead.
+      if (indent.includes("\t")) {
+        const style = `width: ${width.toFixed(2)}px`;
+        found.push(
+          Decoration.mark({ class: "cm-tabs", attributes: { style } }).range(line.from, line.from + indent.length),
+        );
+      }
+      if (!placed.has(line.from) && indent.length < line.length) styleLine(hang(width), line.from);
+      placed.add(line.from);
+    }
   }
   return Decoration.set(found, true);
 }
@@ -309,6 +403,177 @@ const continueList: StateCommand = ({ state, dispatch }) =>
     },
   });
 
+/** The innermost list item around a position. */
+function itemAt(state: EditorState, pos: number, side: -1 | 1 = -1) {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
+  while (node && node.name !== "ListItem") node = node.parent;
+  return node;
+}
+
+/** The item whose bullet or number is on this line. */
+function itemOnLine(state: EditorState, line: Line) {
+  const start = line.from + /^\s*/.exec(line.text)![0].length;
+  const item = itemAt(state, start, 1);
+  // A nested item itself starts earlier, inside its indent.
+  return item?.getChild("ListMark")?.from === start ? item : null;
+}
+
+/** How far in a line's text or bullet is, in columns. */
+const columnOf = (line: Line) => countColumn(/^\s*/.exec(line.text)![0], 4);
+
+/** Changes that make numbered lists count up again after `moved` changed level. */
+function renumber(state: EditorState, moved: SyntaxNode): ChangeSpec[] {
+  const lists: SyntaxNode[] = [...moved.getChildren("OrderedList")];
+  for (let node: SyntaxNode | null = moved; node; node = node.parent) {
+    if (node.name === "OrderedList") lists.push(node);
+  }
+  const changes: ChangeSpec[] = [];
+  for (const list of lists) {
+    let next = 0;
+    for (const item of list.getChildren("ListItem")) {
+      const mark = item.getChild("ListMark")!;
+      const number = state.sliceDoc(mark.from, mark.to - 1);
+      // A list that the move created starts over. One that was there keeps its first number.
+      if (!next) next = item.from < moved.from ? Number(number) : 1;
+      if (number !== String(next)) changes.push({ from: mark.from, to: mark.to - 1, insert: String(next) });
+      next++;
+    }
+  }
+  return changes;
+}
+
+/**
+ * Moves list items one level in or out, with everything inside them. Plain Tab adds
+ * four spaces however deep the item is, and one that's too deep stops being a bullet.
+ */
+function moveItems(by: 1 | -1): StateCommand {
+  const otherwise = by > 0 ? indentMore : indentLess;
+  return ({ state, dispatch }) => {
+    const { doc, selection } = state;
+    const first = doc.lineAt(selection.main.from);
+    const item = selection.ranges.length === 1 ? itemOnLine(state, first) : null;
+    if (!item) return otherwise({ state, dispatch });
+
+    const column = columnOf(first);
+    let target = 0;
+    if (by > 0) {
+      const list = item.parent!;
+      const above = item.prevSibling?.name === "ListItem" ? item.prevSibling : list.prevSibling?.getChildren("ListItem").pop();
+      // The first item has nothing to go under.
+      if (!above) return true;
+      const inside = [...above.getChildren("BulletList"), ...above.getChildren("OrderedList")].pop();
+      const mark = above.getChild("ListMark")!;
+      const aboveLine = doc.lineAt(above.from);
+      target = inside
+        ? columnOf(doc.lineAt(inside.from))
+        : columnOf(aboveLine) + Math.max(4, mark.to - mark.from + 1);
+    } else {
+      const outer = item.parent?.parent;
+      if (outer?.name === "ListItem") target = columnOf(doc.lineAt(outer.from));
+    }
+    const shift = target - column;
+    if (!shift || shift > 0 !== by > 0) return true;
+
+    let end = item.to;
+    for (let pos = first.from; pos <= selection.main.to; pos = doc.lineAt(pos).to + 1) {
+      end = Math.max(end, pos, itemOnLine(state, doc.lineAt(pos))?.to ?? 0);
+    }
+    const moves: ChangeSpec[] = [];
+    for (let pos = first.from; pos <= end; pos = doc.lineAt(pos).to + 1) {
+      const line = doc.lineAt(pos);
+      const indent = /^\s*/.exec(line.text)![0];
+      if (indent.length === line.length) continue;
+      const insert = " ".repeat(Math.max(0, columnOf(line) + shift));
+      moves.push({ from: line.from, to: line.from + indent.length, insert });
+    }
+    let changes = state.changes(moves);
+    const after = state.update({ changes }).state;
+    const moved = itemOnLine(after, after.doc.lineAt(first.from));
+    if (moved) changes = changes.compose(after.changes(renumber(after, moved)));
+    dispatch(
+      state.update({
+        changes,
+        // Stays with the text, not in front of the new spaces.
+        selection: selection.map(changes, 1),
+        scrollIntoView: true,
+        userEvent: by > 0 ? "input.indent" : "delete.dedent",
+      }),
+    );
+    return true;
+  };
+}
+
+/** A new line that belongs to the same list item, lined up with the item's text. */
+const newlineInItem: StateCommand = ({ state, dispatch }) => {
+  const { main } = state.selection;
+  const line = state.doc.lineAt(main.from);
+  const item = itemOnLine(state, line);
+  const mark = item?.getChild("ListMark");
+  const textStart = item?.getChild("Task")?.getChild("TaskMarker")?.to ?? mark?.to;
+  if (!mark || !textStart || main.from <= textStart) return insertNewlineKeepIndent({ state, dispatch });
+  const insert = `\n${" ".repeat(columnOf(line) + textStart + 1 - mark.from)}`;
+  dispatch(state.update(state.replaceSelection(insert), { scrollIntoView: true, userEvent: "input" }));
+  return true;
+};
+
+const newline: StateCommand = (target) => {
+  const { state } = target;
+  const { main } = state.selection;
+  const line = state.doc.lineAt(main.from);
+  // On a second line of an item, Enter keeps that line's indent. An empty one ends the item.
+  const inItem = /^\s+\S/.test(line.text) && !itemOnLine(state, line) && itemAt(state, main.from);
+  if (inItem && !line.text.trimStart().startsWith(">")) return insertNewlineKeepIndent(target);
+  if (/^\s+$/.test(line.text) && main.empty && line.from && itemAt(state, line.from - 1)) {
+    target.dispatch(state.update({ changes: { from: line.from, to: line.to }, userEvent: "delete" }));
+    return true;
+  }
+  return continueList(target) || insertNewlineKeepIndent(target);
+};
+
+/** Pasting an address over selected text turns that text into a link. */
+function pasteLink(event: ClipboardEvent, view: EditorView) {
+  const { state } = view;
+  const { ranges, main } = state.selection;
+  let url = event.clipboardData?.getData("text/plain").trim() ?? "";
+  if (ranges.length > 1 || !/^(https?:\/\/|www\.|mailto:)\S+$/i.test(url)) return false;
+
+  const selected = state.sliceDoc(main.from, main.to);
+  const text = selected.trim();
+  if (!text || text.includes("\n")) return false;
+  const from = main.from + selected.indexOf(text);
+  const to = from + text.length;
+
+  let fits = true;
+  syntaxTree(state).iterate({
+    from,
+    to,
+    enter(node) {
+      if (node.from >= to || node.to <= from) return;
+      const cutsThrough = (node.from < from && node.to < to) || (node.from > from && node.to > to);
+      if (cutsThrough || /Link|URL|Image|Code|Json/.test(node.name)) fits = false;
+    },
+  });
+  if (!fits) return false;
+
+  if (/^www\./i.test(url)) url = `https://${url}`;
+  // Brackets would end the link early.
+  url = url.replace(/[()<>\\]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  const insert = `[${text}](${url})`;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length },
+    scrollIntoView: true,
+    userEvent: "input.paste",
+  });
+  return true;
+}
+
+/** The address under a plain click. With Shift, Option or Ctrl held, a click works as in any text. */
+function clickedLink(event: MouseEvent) {
+  if (event.button !== 0 || event.shiftKey || event.altKey || event.ctrlKey) return null;
+  return (event.target as HTMLElement).closest<HTMLElement>("[data-url]")?.dataset.url ?? null;
+}
+
 const extensions: Extension = [
   // Keeps any line ending already in a note. Pasted ones become "\n", as in any text field.
   EditorState.lineSeparator.of("\n"),
@@ -316,11 +581,9 @@ const extensions: Extension = [
   history(),
   // Cmd+Enter is deliberately not bound here: App.vue completes the item with it.
   keymap.of([
-    { key: "Enter", run: continueList },
-    { key: "Enter", run: insertNewlineKeepIndent, shift: insertNewlineKeepIndent },
     { key: "Backspace", run: deleteMarkupBackward },
     { key: "Mod-z", run: undo, shift: redo, preventDefault: true },
-    indentWithTab,
+    { key: "Tab", run: moveItems(1), shift: moveItems(-1) },
     ...standardKeymap,
   ]),
   indentUnit.of("    "),
@@ -330,18 +593,41 @@ const extensions: Extension = [
   placeholder("Notes"),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "Notes" }),
-  Prec.highest(EditorView.domEventHandlers({ copy: ignoreEmptyCopy, cut: ignoreEmptyCopy })),
+  Prec.highest(EditorView.domEventHandlers({ copy: ignoreEmptyCopy, cut: ignoreEmptyCopy, paste: pasteLink })),
 ];
 
-export function createEditor(parent: HTMLElement, text: string, onChange: (text: string) => void) {
+export interface EditorOptions {
+  onChange: (text: string) => void;
+  onOpenLink: (url: string) => void;
+  /** For quick capture, where Enter saves: Shift+Enter does what Enter does elsewhere. */
+  enterSaves?: boolean;
+}
+
+export function createEditor(parent: HTMLElement, text: string, options: EditorOptions) {
   return new EditorView({
     parent,
     state: EditorState.create({
       doc: text,
       extensions: [
+        // Comes before the standard keys, which also use Enter. Capture.vue does the saving.
+        keymap.of([
+          options.enterSaves
+            ? { key: "Enter", run: () => true, shift: newline }
+            : { key: "Enter", run: newline, shift: newlineInItem },
+        ]),
         extensions,
+        EditorView.domEventHandlers({
+          // Keeps the cursor out of the link, which would show its symbols.
+          mousedown: (e) => clickedLink(e) !== null,
+          click(e) {
+            const url = clickedLink(e);
+            // The second click of a double click shouldn't open it again.
+            if (url && e.detail < 2) options.onOpenLink(url);
+            return url !== null;
+          },
+        }),
         EditorView.updateListener.of((update) => {
-          if (update.docChanged) onChange(update.state.sliceDoc());
+          if (update.docChanged) options.onChange(update.state.sliceDoc());
         }),
       ],
     }),

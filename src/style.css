@@ -28,8 +28,7 @@ body {
 
 button,
 input,
-select,
-textarea {
+select {
   font: inherit;
   color: inherit;
 }
@@ -269,17 +268,6 @@ li button {
   border-bottom: 1px solid var(--line);
 }
 
-textarea {
-  flex: 1;
-  width: 100%;
-  min-height: 0;
-  padding: 12px 0;
-  resize: none;
-  background: none;
-  border: 0;
-  outline: none;
-}
-
 /* Notes editor. The .notes prefix outranks CodeMirror's own styles. */
 .notes {
   display: flex;
@@ -310,7 +298,24 @@ textarea {
   color: var(--muted);
 }
 
+/* Wrapped lines start under the text, not under the bullet. */
+.notes .cm-hang {
+  padding-left: var(--hang);
+  text-indent: calc(-1 * var(--hang));
+}
+
+.notes .cm-tabs {
+  display: inline-block;
+  overflow: hidden;
+  text-indent: 0;
+  white-space: pre;
+  vertical-align: bottom;
+}
+
+/* editor.ts counts on this width plus margin. */
 .notes .cm-line input {
+  width: 14px;
+  height: 14px;
   margin: 0 2px 0 0;
   vertical-align: -1px;
 }
@@ -328,9 +333,17 @@ textarea {
   text-decoration: underline;
 }
 
+.notes .cm-link[data-url] {
+  cursor: pointer;
+}
+
 .notes .cm-quote {
   padding-left: 10px;
   border-left: 3px solid var(--line);
+}
+
+.notes .cm-quote.cm-hang {
+  padding-left: calc(10px + var(--hang));
 }
 
 .notes .cm-rule {
@@ -381,7 +394,7 @@ footer {
 }
 
 /* The caret is enough here, since the window is little more than these fields. */
-.capture-box :is(input, textarea):focus-visible {
+.capture-box input:focus-visible {
   outline: none;
 }
 
@@ -393,7 +406,7 @@ footer {
   border: 0;
 }
 
-.capture-box textarea {
+.capture-box .cm-content {
   padding: 8px 0;
 }
 
