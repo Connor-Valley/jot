@@ -1020,13 +1020,26 @@ input.switch[type="checkbox"]:checked::before {
   padding: 40px 24px 0;
 }
 
+/* Together with the line around the box, the pink edge shows up over any app. */
 .ears {
   position: absolute;
   top: 0;
-  left: 58px;
-  width: 104px;
+  left: 55px;
+  width: 110px;
   height: 60px;
+  padding: 0 3px;
   overflow: hidden;
+}
+
+.ears svg {
+  overflow: visible;
+}
+
+.ears path {
+  paint-order: stroke;
+  stroke: var(--accent);
+  stroke-width: 34;
+  stroke-linejoin: round;
 }
 
 .capture-box {
@@ -1036,7 +1049,9 @@ input.switch[type="checkbox"]:checked::before {
   padding: 20px 22px 16px;
   background: var(--card);
   border-radius: 24px;
-  box-shadow: var(--float);
+  box-shadow:
+    0 0 0 2.5px var(--accent),
+    var(--float);
 }
 
 /* The caret is enough here, since the window is little more than these fields. */
