@@ -17,6 +17,7 @@
 - [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30, not in a release yet
+- [ ] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Built, waiting for Connor to try it
 - [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture ← next
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
@@ -35,7 +36,11 @@
 - New (`Cmd+N`) opens a blank item for the view: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type. From Done it goes to Inbox, and from the digest to Today.
 - A blank item is only in the editor (id 0 in `App.vue`) until it has a title or notes. From then on it saves as you type. Erasing all of it removes it again, and `Escape` drops a blank one. Notes without a title get the title "New item".
 - `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
-- The item's buttons are in three rows: when, details, finishing. The date field shows only for days after tomorrow or after "Pick date", because the Today and Tomorrow buttons already say the rest.
+- Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
+- An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The mockup's list button, profile name and In review are left out until those features exist.
+- `PopMenu.vue` is the menu for the bar and quick capture. It handles the arrows, `Tab` and `Escape` itself; other shortcut keys still work while it's open.
+- The main window has no title bar (`titleBarStyle: Overlay`). The sidebar, the heading and a strip along the top move it (`data-tauri-drag-region`).
+- The quick capture window is bigger than its box, to fit the ears and a shadow drawn in CSS. Its starting size is in both `capture.rs` and `Capture.vue`, and it grows for notes and the menu.
 - With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `X` not planned, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on. A line above the list says where it went, with a button to follow it. Changing the date, later, waiting or type in the editor instead switches to the item's new view and keeps it open.
 - The digest is its own screen, not a notification (Connor's change from the spec): missed due dates, the rest of today, anything else waiting, and how many Inbox items have no date. It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Cmd+Shift+U` (`Cmd+Option+Shift+U` in dev builds; `DIGEST_KEY` in `src-tauri/src/capture.rs`) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
 - Only alarms send notifications. macOS hides those while Jot is in front, so Jot also shows the alarm above the list.

@@ -101,10 +101,10 @@ const notesMarkdown = markdown({
 });
 
 const highlighting = HighlightStyle.define([
-  { tag: t.heading1, fontSize: "1.35em", fontWeight: "700" },
-  { tag: t.heading2, fontSize: "1.2em", fontWeight: "700" },
-  { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: "700" },
-  { tag: t.strong, fontWeight: "700" },
+  { tag: t.heading1, fontSize: "1.35em", fontWeight: "800" },
+  { tag: t.heading2, fontSize: "1.2em", fontWeight: "800" },
+  { tag: [t.heading3, t.heading4, t.heading5, t.heading6], fontWeight: "800" },
+  { tag: t.strong, fontWeight: "800" },
   { tag: t.emphasis, fontStyle: "italic" },
   { tag: t.strikethrough, textDecoration: "line-through" },
   { tag: t.monospace, fontFamily: "var(--mono)", fontSize: "0.93em" },
@@ -194,7 +194,7 @@ function textWidth(text: string) {
 const asSpaces = (indent: string) => " ".repeat(countColumn(indent, 4));
 
 // The checkbox's size and margin in style.css.
-const CHECKBOX_WIDTH = 16;
+const CHECKBOX_WIDTH = 26;
 
 /** Lines up the wrapped part of a line with where its text starts. */
 const hang = (width: number) =>
@@ -601,6 +601,8 @@ export interface EditorOptions {
   onOpenLink: (url: string) => void;
   /** For quick capture, where Enter saves: Shift+Enter does what Enter does elsewhere. */
   enterSaves?: boolean;
+  /** Pixels at the bottom that something floats over, so the cursor stays above it. */
+  coveredBelow?: number;
 }
 
 export function createEditor(parent: HTMLElement, text: string, options: EditorOptions) {
@@ -616,6 +618,7 @@ export function createEditor(parent: HTMLElement, text: string, options: EditorO
             : { key: "Enter", run: newline, shift: newlineInItem },
         ]),
         extensions,
+        EditorView.scrollMargins.of(() => ({ bottom: options.coveredBelow ?? 0 })),
         EditorView.domEventHandlers({
           // Keeps the cursor out of the link, which would show its symbols.
           mousedown: (e) => clickedLink(e) !== null,

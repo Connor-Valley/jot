@@ -5,7 +5,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { createEditor } from "./editor";
 
 // `text` is only the starting text. After that the editor is the one that knows.
-const props = defineProps<{ text: string; enterSaves?: boolean }>();
+const props = defineProps<{ text: string; enterSaves?: boolean; coveredBelow?: number }>();
 const emit = defineEmits<{ change: [text: string] }>();
 
 const host = ref<HTMLElement>();
@@ -16,6 +16,7 @@ onMounted(() => {
     onChange: (text) => emit("change", text),
     onOpenLink: (url) => openUrl(url).catch((e) => console.error("couldn't open the link:", e)),
     enterSaves: props.enterSaves,
+    coveredBelow: props.coveredBelow,
   });
 });
 onBeforeUnmount(() => view?.destroy());

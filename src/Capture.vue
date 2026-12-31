@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref } from "vue";
 import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import AppIcon from "./AppIcon.vue";
+import CatFace from "./CatFace.vue";
 import { api, type Day } from "./items";
 import NotesEditor from "./NotesEditor.vue";
+import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
-// Matches the window's starting size in capture.rs.
-const WIDTH = 560;
-const HEIGHT = 96;
-const HEIGHT_WITH_NOTES = 240;
+// The window is see-through around the box, for the ears above it and its shadow.
+// With the box alone, it matches the window's starting size in capture.rs.
+const WIDTH = 608;
+const EARS = 40;
+const SHADOW = 40;
+const BOX = 114;
+const BOX_WITH_NOTES = 260;
+/** How far the open menu reaches below the box, with its own shadow. */
+const MENU = 146;
 
 const DAYS: { day: Day | null; label: string }[] = [
   { day: null, label: "Inbox" },
@@ -20,6 +28,8 @@ const title = ref("");
 const notes = ref("");
 const day = ref<Day | null>(null);
 const showNotes = ref(false);
+const menuOpen = ref(false);
+const boxHeight = computed(() => (showNotes.value ? BOX_WITH_NOTES : BOX));
 const error = ref("");
 const saving = ref(false);
 const titleInput = ref<HTMLInputElement>();
@@ -30,7 +40,34 @@ const notesKey = ref(0);
 async function setNotesShown(shown: boolean) {
   if (showNotes.value === shown) return;
   showNotes.value = shown;
-  await getCurrentWindow().setSize(new LogicalSize(WIDTH, shown ? HEIGHT_WITH_NOTES : HEIGHT));
+  await fitWindow();
+}
+
+async function setMenuOpen(open: boolean) {
+  if (menuOpen.value === open) return;
+  menuOpen.value = open;
+  await fitWindow();
+}
+
+function fitWindow() {
+  const height = EARS + boxHeight.value + (menuOpen.value ? MENU : SHADOW);
+  return getCurrentWindow().setSize(new LogicalSize(WIDTH, height));
+}
+
+const dayMenu = computed<MenuItem[][]>(() => [
+  DAYS.map((d, i) => ({
+    label: d.label,
+    hint: `⌘${i + 1}`,
+    checked: day.value === d.day,
+    run: () => pickDay(d.day),
+  })),
+]);
+
+function pickDay(picked: Day | null) {
+  day.value = picked;
+  setMenuOpen(false);
+  if (showNotes.value) notesEditor.value?.focus();
+  else titleInput.value?.focus();
 }
 
 async function openNotes() {
@@ -44,6 +81,7 @@ async function close() {
   notes.value = "";
   day.value = null;
   error.value = "";
+  await setMenuOpen(false);
   await setNotesShown(false);
   titleInput.value?.focus();
   await api.hideCapture();
@@ -73,7 +111,9 @@ function onKeydown(e: KeyboardEvent) {
     close();
   } else if (e.metaKey && ["1", "2", "3"].includes(e.key)) {
     e.preventDefault();
-    day.value = DAYS[Number(e.key) - 1].day;
+    const picked = DAYS[Number(e.key) - 1].day;
+    if (menuOpen.value) pickDay(picked);
+    else day.value = picked;
   } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
     if (!e.shiftKey) {
       e.preventDefault();
@@ -100,6 +140,7 @@ function onPasteTitle(e: ClipboardEvent) {
 }
 
 function onFocus() {
+  setMenuOpen(false);
   if (!inNotes(document.activeElement)) titleInput.value?.focus();
 }
 
@@ -114,37 +155,42 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="capture-box">
-    <input
-      ref="titleInput"
-      v-model="title"
-      class="capture-title"
-      aria-label="Title"
-      placeholder="What's on your mind?"
-      autofocus
-      @paste="onPasteTitle"
-    />
-    <NotesEditor
-      v-if="showNotes"
-      ref="notesEditor"
-      :key="notesKey"
-      :text="notes"
-      enter-saves
-      @change="notes = $event"
-    />
-    <div class="capture-bar">
-      <button
-        v-for="(d, i) in DAYS"
-        :key="d.label"
-        type="button"
-        :aria-pressed="day === d.day"
-        @click="day = d.day"
-      >
-        {{ d.label }} <kbd>⌘{{ i + 1 }}</kbd>
-      </button>
-      <span class="spacer" />
-      <span v-if="error" class="danger" role="alert">{{ error }}</span>
-      <span v-else class="hint">⇧↩ {{ showNotes ? "new line" : "notes" }} · ↩ save</span>
+  <div class="capture-window">
+    <div class="ears"><CatFace /></div>
+    <div class="capture-box" :style="{ height: `${boxHeight}px` }">
+      <input
+        ref="titleInput"
+        v-model="title"
+        class="capture-title"
+        aria-label="Title"
+        placeholder="What’s on your mind?"
+        autofocus
+        @paste="onPasteTitle"
+      />
+      <NotesEditor
+        v-if="showNotes"
+        ref="notesEditor"
+        :key="notesKey"
+        :text="notes"
+        enter-saves
+        @change="notes = $event"
+      />
+      <div class="capture-bar">
+        <button
+          type="button"
+          class="pill"
+          aria-haspopup="menu"
+          :aria-expanded="menuOpen"
+          @click="setMenuOpen(!menuOpen)"
+        >
+          {{ DAYS.find((d) => d.day === day)!.label }} <AppIcon name="down" :size="14" :weight="3" />
+        </button>
+        <span class="grow" />
+        <span v-if="error" class="danger" role="alert" :title="error">{{ error }}</span>
+        <span v-else class="hint">⇧↩ {{ showNotes ? "new line" : "notes" }}</span>
+        <button type="button" class="go" title="Save (↩)" @click="save">Save</button>
+      </div>
+      <PopMenu v-if="menuOpen" class="below-pill" label="Where it goes" :groups="dayMenu" @close="setMenuOpen(false)" />
     </div>
   </div>
 </template>

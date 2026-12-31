@@ -14,9 +14,10 @@ use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut,
 use crate::reminders;
 
 const LABEL: &str = "capture";
-// Capture.vue makes the window taller when the notes field opens.
-const WIDTH: f64 = 560.0;
-const HEIGHT: f64 = 96.0;
+// The box with room for its ears and shadow. Capture.vue makes the window taller
+// for the notes field and the menu.
+const WIDTH: f64 = 608.0;
+const HEIGHT: f64 = 194.0;
 
 /// The hotkeys are these plus a letter. Dev builds add Option so they can run
 /// next to the installed app: Cmd+Shift+J installed, Cmd+Option+Shift+J in dev.
@@ -43,6 +44,8 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .resizable(false)
         .decorations(false)
         .transparent(true)
+        // Drawn in style.css instead, so it follows the ears and the menu.
+        .shadow(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
         .visible(false)

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from "vue";
-import { dateIn, timeLabel, type ClosedAs, type Item, type ItemEdit } from "./items";
+import AppIcon from "./AppIcon.vue";
+import { dateIn, dayLabel, sinceLabel, timeLabel, type ClosedAs, type Item, type ItemEdit } from "./items";
 import NotesEditor from "./NotesEditor.vue";
+import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
 const props = defineProps<{ item: Item; expanded: boolean }>();
@@ -22,7 +24,8 @@ const draft = reactive({
 });
 // The time being picked. It only becomes the item's alarm with the Set alarm button.
 const alarmInput = ref(props.item.alarmTime ?? "");
-const confirmingDelete = ref(false);
+/** The menu open above the floating bar. */
+const menu = ref<"" | "when" | "more" | "delete">("");
 const dateInput = ref<HTMLInputElement>();
 const dueInput = ref<HTMLInputElement>();
 const alarmField = ref<HTMLInputElement>();
@@ -30,7 +33,7 @@ const alarmField = ref<HTMLInputElement>();
 const pickingDate = ref(false);
 const addingDue = ref(false);
 const addingAlarm = ref(false);
-const titleInput = ref<HTMLInputElement>();
+const titleInput = ref<HTMLTextAreaElement>();
 const waitingOnInput = ref<HTMLInputElement>();
 const notesEditor = ref<InstanceType<typeof NotesEditor>>();
 let lastTitle = props.item.title;
@@ -49,7 +52,11 @@ function placement(item: Item) {
 // Saving can change these (a date clears "later"), but never overwrite text mid-typing.
 watch(
   () => props.item,
-  (item) => Object.assign(draft, placement(item)),
+  (item) => {
+    Object.assign(draft, placement(item));
+    // A shortcut key may have done what the menu was opened for.
+    menu.value = "";
+  },
 );
 
 watch(
@@ -102,6 +109,18 @@ function setNotes(notes: string) {
   save(false);
 }
 
+/** The title wraps, but it's still one line of text. */
+function onTitleInput(e: Event) {
+  const field = e.target as HTMLTextAreaElement;
+  if (/[\r\n]/.test(field.value)) {
+    const cursor = field.selectionStart;
+    field.value = field.value.replace(/[\r\n]/g, " ");
+    field.setSelectionRange(cursor, cursor);
+    draft.title = field.value;
+  }
+  save(false);
+}
+
 function leaveTitle() {
   if (draft.title.trim()) lastTitle = draft.title;
   else draft.title = lastTitle;
@@ -110,6 +129,7 @@ function leaveTitle() {
 /** Enter in the title goes on to the notes, unless it's picking a word from an input method. */
 function onTitleEnter(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
+  if (e.metaKey) return; // Cmd+Enter completes.
   e.preventDefault();
   if (draft.title.trim()) notesEditor.value?.focus();
 }
@@ -163,13 +183,12 @@ function setTomorrow() {
 
 function clearDate() {
   pickingDate.value = false;
+  draft.later = false;
   setDate("");
 }
 
-/** The Today and Tomorrow buttons already say as much for those days. */
-const dateShown = computed(() => pickingDate.value || draft.showOn > dateIn(1));
-
 async function pickDate() {
+  menu.value = "";
   pickingDate.value = true;
   await nextTick();
   dateInput.value?.focus();
@@ -180,9 +199,10 @@ async function pickDate() {
   }
 }
 
-function setLater(later: boolean) {
-  draft.later = later;
-  if (later) draft.showOn = "";
+function setLater() {
+  pickingDate.value = false;
+  draft.later = true;
+  draft.showOn = "";
   save(true);
 }
 
@@ -211,6 +231,72 @@ function setAlarm(time: string) {
   save(true);
 }
 
+/** The day it's on a list, the same way as `listDay` for a saved item. */
+const day = computed(() => [draft.showOn, draft.dueOn].filter(Boolean).sort()[0] ?? "");
+
+/** Where the item is now, in a word or two under its title. */
+const where = computed(() => {
+  if (props.item.status === "done") return props.item.closedAs === "notPlanned" ? "Not planned" : "Completed";
+  if (isToday.value) return "Today";
+  if (draft.later) return "Later";
+  if (day.value) return dayLabel(day.value);
+  return draft.waiting ? "Waiting" : "No date";
+});
+
+const whenMenu = computed<MenuItem[][]>(() => {
+  const { showOn, later } = draft;
+  const [today, tomorrow] = [dateIn(0), dateIn(1)];
+  return [
+    [
+      { label: "Today", hint: "T", checked: !!showOn && showOn <= today, run: setToday },
+      { label: "Tomorrow", hint: "M", checked: showOn === tomorrow, run: setTomorrow },
+      { label: "Later", hint: "L", checked: later, run: setLater },
+      { label: "Pick a date…", hint: "D", checked: showOn > tomorrow, run: pickDate },
+      { label: "No date", checked: !showOn && !later, run: clearDate },
+    ],
+  ];
+});
+
+const moreMenu = computed<MenuItem[][]>(() => {
+  const { item } = props;
+  const isTask = draft.kind === "task";
+  // A blank item isn't saved yet, so there's nothing to finish or delete.
+  const finish: MenuItem[] =
+    item.id && isTask && item.status === "open"
+      ? [{ label: "Not planned", hint: "X", run: () => emit("close", "notPlanned") }]
+      : [];
+  const set: MenuItem[] = [
+    {
+      label: draft.waiting ? "Stop waiting" : "Waiting on…",
+      hint: "W",
+      run: () => setWaiting(!draft.waiting),
+    },
+    { label: "Due date…", run: addDue },
+    // An alarm rings on the item's day, so it needs one.
+    { label: "Alarm…", hint: alarmDay.value ? "" : "needs a date", disabled: !alarmDay.value, run: addAlarm },
+  ];
+  const rare: MenuItem[] = [
+    { label: isTask ? "Turn into a note" : "Turn into a task", run: () => setKind(isTask ? "note" : "task") },
+    { label: props.expanded ? "Back to tasks" : "Fill the window", hint: "⇧⌘F", run: () => emit("toggleExpanded") },
+  ];
+  if (item.id) rare.push({ label: "Delete…", danger: true, run: () => (menu.value = "delete") });
+  return [finish, set, rare].filter((group) => group.length);
+});
+
+const deleteMenu: MenuItem[][] = [
+  [
+    { label: "Cancel", run: () => {} },
+    { label: "Delete", danger: true, run: () => emit("remove") },
+  ],
+];
+
+function setKind(kind: Item["kind"]) {
+  draft.kind = kind;
+  save(true);
+}
+
+const toggleMenu = (name: "when" | "more") => (menu.value = menu.value ? "" : name);
+
 defineExpose({
   focusTitle() {
     titleInput.value?.focus();
@@ -225,73 +311,49 @@ defineExpose({
 
 <template>
   <section class="detail" aria-label="Item details">
-    <header>
-      <input
+    <button v-if="expanded" type="button" class="pill back" @click="emit('toggleExpanded')">
+      <AppIcon name="back" :weight="3" /> Back to tasks <kbd>⇧⌘F</kbd>
+    </button>
+
+    <!-- The copy in data-text makes the box as tall as the title. -->
+    <div class="title" :data-text="draft.title">
+      <textarea
         ref="titleInput"
         v-model="draft.title"
-        class="title"
+        rows="1"
         aria-label="Title"
         placeholder="What needs doing?"
-        @keydown.enter.exact="onTitleEnter"
-        @input="save(false)"
+        @keydown.enter="onTitleEnter"
+        @input="onTitleInput"
         @blur="leaveTitle"
       />
-      <button type="button" @click="emit('toggleExpanded')">
-        {{ expanded ? "Back to tasks" : "Expand" }} <kbd>⇧⌘F</kbd>
-      </button>
-    </header>
+    </div>
+    <p class="where">
+      <strong>{{ where }}</strong>
+      <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
+    </p>
 
+    <!-- Only what the item has, or what was just picked in a menu. -->
     <div class="fields">
-      <div class="buttons">
-        <button type="button" :aria-pressed="isToday" @click="setToday">Today <kbd>T</kbd></button>
-        <button type="button" :aria-pressed="draft.showOn === dateIn(1)" @click="setTomorrow">
-          Tomorrow <kbd>M</kbd>
-        </button>
-        <button type="button" :aria-pressed="draft.later" @click="setLater(!draft.later)">
-          Later <kbd>L</kbd>
-        </button>
-        <button v-if="!dateShown" type="button" @click="pickDate">Pick date <kbd>D</kbd></button>
-        <span v-else class="field">
-          <label>
-            Show on
-            <input ref="dateInput" :value="draft.showOn" type="date" @change="setDate(valueOf($event))" />
-          </label>
-          <button v-if="draft.showOn" type="button" aria-label="Clear date" @click="clearDate">×</button>
-        </span>
-      </div>
-
-      <div class="buttons">
-        <button type="button" :aria-pressed="draft.waiting" @click="setWaiting(!draft.waiting)">
-          Waiting <kbd>W</kbd>
-        </button>
-        <span v-if="draft.dueOn || addingDue" class="field" :class="{ 'past-due': item.pastDue }">
-          <label>
-            Due
-            <input ref="dueInput" v-model="draft.dueOn" type="date" @change="save(true)" />
-          </label>
-          <button type="button" aria-label="Clear due date" @click="clearDue">×</button>
-        </span>
-        <button v-else type="button" @click="addDue">Add due date</button>
-        <button v-if="alarmDay && !alarmShown" type="button" @click="addAlarm">Add alarm</button>
-        <label class="field">
-          Type
-          <select v-model="draft.kind" @change="save(true)">
-            <option value="task">Task</option>
-            <option value="note">Note</option>
-          </select>
+      <span v-if="pickingDate" class="field">
+        <label>
+          Show on
+          <input ref="dateInput" :value="draft.showOn" type="date" @change="setDate(valueOf($event))" />
         </label>
-      </div>
-
-      <input
-        v-if="draft.waiting"
-        ref="waitingOnInput"
-        v-model="draft.waitingOn"
-        class="waiting-on"
-        aria-label="Waiting on"
-        placeholder="Waiting on…"
-        @input="save(false)"
-      />
-      <form v-if="alarmShown" class="alarm" @submit.prevent="setAlarm(alarmInput)">
+        <button type="button" aria-label="Close" @click="pickingDate = false">
+          <AppIcon name="close" :size="14" :weight="3" />
+        </button>
+      </span>
+      <span v-if="draft.dueOn || addingDue" class="field" :class="{ 'past-due': item.pastDue }">
+        <label>
+          Due
+          <input ref="dueInput" v-model="draft.dueOn" type="date" @change="save(true)" />
+        </label>
+        <button type="button" aria-label="Clear due date" @click="clearDue">
+          <AppIcon name="close" :size="14" :weight="3" />
+        </button>
+      </span>
+      <form v-if="alarmShown" class="field" @submit.prevent="setAlarm(alarmInput)">
         <label>
           Alarm
           <input ref="alarmField" v-model="alarmInput" type="time" />
@@ -299,34 +361,65 @@ defineExpose({
         <button
           v-if="alarmInput !== draft.alarmTime || !draft.alarmTime || alarmIsOld"
           type="submit"
+          class="set"
           :disabled="!alarmInput || hasPassed(alarmInput)"
         >
           {{ draft.alarmTime ? "Save alarm" : "Set alarm" }}
         </button>
-        <button type="button" @click="clearAlarm">{{ draft.alarmTime ? "Clear alarm" : "Cancel" }}</button>
-        <span class="alarm-status" role="status">{{ alarmStatus }}</span>
+        <button type="button" :aria-label="draft.alarmTime ? 'Clear alarm' : 'Cancel alarm'" @click="clearAlarm">
+          <AppIcon name="close" :size="14" :weight="3" />
+        </button>
       </form>
-
-      <!-- A blank item isn't saved yet, so there's nothing to finish or delete. -->
-      <div v-if="item.id" class="buttons">
-        <template v-if="item.kind === 'task' && item.status === 'open'">
-          <button type="button" @click="emit('close', 'completed')">Complete <kbd>⌘↩</kbd></button>
-          <button type="button" @click="emit('close', 'notPlanned')">Not planned <kbd>X</kbd></button>
-        </template>
-        <template v-else-if="item.kind === 'task'">
-          <button type="button" @click="emit('close', null)">Reopen <kbd>⌘↩</kbd></button>
-          <span class="hint">{{ item.closedAs === "notPlanned" ? "Not planned" : "Completed" }}</span>
-        </template>
-        <span class="spacer" />
-        <template v-if="confirmingDelete">
-          <span>Delete for good?</span>
-          <button type="button" @click="confirmingDelete = false">Cancel</button>
-          <button type="button" class="danger" @click="emit('remove')">Delete</button>
-        </template>
-        <button v-else type="button" @click="confirmingDelete = true">Delete…</button>
-      </div>
+      <span v-if="alarmShown && alarmStatus" class="hint" role="status">{{ alarmStatus }}</span>
+      <label v-if="draft.waiting" class="field waiting-on">
+        Waiting on
+        <input ref="waitingOnInput" v-model="draft.waitingOn" placeholder="who or what?" @input="save(false)" />
+      </label>
     </div>
 
-    <NotesEditor ref="notesEditor" :text="item.notes" @change="setNotes" />
+    <NotesEditor ref="notesEditor" :text="item.notes" :covered-below="90" @change="setNotes" />
+
+    <PopMenu v-if="menu === 'when'" class="above-dock" label="Move to another day" :groups="whenMenu" @close="menu = ''" />
+    <PopMenu v-if="menu === 'more'" class="above-dock" label="More actions" :groups="moreMenu" @close="menu = ''" />
+    <PopMenu
+      v-if="menu === 'delete'"
+      class="above-dock"
+      label="Delete for good?"
+      show-label
+      :groups="deleteMenu"
+      @close="menu = ''"
+    />
+    <div class="dock">
+      <button
+        v-if="item.id && item.kind === 'task'"
+        type="button"
+        class="go"
+        :title="item.status === 'open' ? 'Complete (⌘↩)' : 'Reopen (⌘↩)'"
+        @click="emit('close', item.status === 'open' ? 'completed' : null)"
+      >
+        <AppIcon v-if="item.status === 'open'" name="check" :size="18" :weight="3" />
+        {{ item.status === "open" ? "Done" : "Reopen" }}
+      </button>
+      <button
+        type="button"
+        aria-label="Move to another day"
+        title="Move to another day"
+        aria-haspopup="menu"
+        :aria-expanded="menu === 'when'"
+        @click="toggleMenu('when')"
+      >
+        <AppIcon name="upcoming" :size="20" :weight="2.1" />
+      </button>
+      <button
+        type="button"
+        aria-label="More actions"
+        title="More actions"
+        aria-haspopup="menu"
+        :aria-expanded="menu === 'more'"
+        @click="toggleMenu('more')"
+      >
+        <AppIcon name="more" :size="22" :weight="3" />
+      </button>
+    </div>
   </section>
 </template>

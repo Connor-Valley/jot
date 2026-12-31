@@ -35,4 +35,4 @@ They can run at the same time and share nothing.
 | Open the digest | `Cmd+Shift+U` | `Cmd+Option+Shift+U` |
 | Notes | `jot.db` | `jot-dev.db` |
 | Menu bar | checkmark and count | checkmark and "dev" with the count |
-| Main window title | Jot | Jot (dev) |
+| Top of the sidebar | Jot | Jot (dev) |

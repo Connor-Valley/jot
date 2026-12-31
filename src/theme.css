@@ -1,0 +1,39 @@
+/* Every color in Jot, for light and dark. A new color scheme only has to set these. */
+:root {
+  color-scheme: light dark;
+
+  /* The accent, and what's written on it. */
+  --accent: #ff6480;
+  --on-accent: #1a0a10;
+  --accent-soft: light-dark(#f5c3cd, #5c3543);
+
+  --side: light-dark(#ff6480, #4a1526);
+  --side-text: light-dark(#1a0a10, #ffc4d0);
+  --side-hover: light-dark(rgb(26 10 16 / 0.1), rgb(255 255 255 / 0.08));
+  --side-active: light-dark(#17121a, #ff6480);
+  --side-active-text: light-dark(#ffffff, #1a0a10);
+
+  --bg: light-dark(#fdeef1, #17111a);
+  --card: light-dark(#ffffff, #241b27);
+  --field: light-dark(#f8f3f5, #1a131d);
+  --menu: light-dark(#ffffff, #342838);
+  --dock: light-dark(#17121a, #0d0910);
+  --on-dock: #ffffff;
+  --line: light-dark(#f3e6ea, #493a4d);
+  --ring: light-dark(#b9a7af, #7c6a78);
+  --text: light-dark(#1d141a, #f5edf2);
+  --muted: light-dark(#6f5f67, #b3a2ae);
+  --danger: light-dark(#b3261e, #ff8a80);
+  --link: light-dark(#3558b8, #a9b8ff);
+  --float:
+    0 0 0 1px light-dark(rgb(29 20 26 / 0.08), rgb(255 255 255 / 0.08)),
+    0 12px 28px light-dark(rgb(60 10 30 / 0.24), rgb(0 0 0 / 0.55));
+
+  --code-name: light-dark(#3558b8, #a9b8ff);
+  --code-string: light-dark(#1d6f4a, #8fd8ae);
+  --code-value: light-dark(#9a4a00, #f0b072);
+  --code-keyword: light-dark(#7a34a8, #cfa4f0);
+
+  --cat: #0e0d14;
+  --cat-eyes: #e9ff4f;
+}

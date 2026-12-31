@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import AppIcon from "./AppIcon.vue";
+import CatFace from "./CatFace.vue";
 import ItemDetail from "./ItemDetail.vue";
 import {
   api,
@@ -47,10 +49,28 @@ const detailKey = computed(() =>
   selected.value?.id === newItem.value.id ? newItem.value.key : selected.value?.id,
 );
 
+/** The dev version looks the same otherwise, but has its own notes. */
+const appName = import.meta.env.DEV ? "Jot (dev)" : "Jot";
+
 const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
 
 const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+
+/** What a row says under its title. */
+function details(item: Item): { text: string; pastDue?: boolean }[] {
+  const parts: { text: string; pastDue?: boolean }[] = [];
+  if (item.closedAs === "notPlanned") parts.push({ text: "Not planned" });
+  if (item.waiting) parts.push({ text: `Waiting${item.waitingOn ? ` on ${item.waitingOn}` : ""}` });
+  if (item.alarmTime && item.showOn! >= dateIn(0)) parts.push({ text: `Alarm ${timeLabel(item.alarmTime)}` });
+  if (item.dueOn && item.status === "open") parts.push({ text: dueLabel(item), pastDue: item.pastDue });
+  if (view.value === "today" || (view.value === "digest" && isOnToday(item))) {
+    const since = sinceLabel(item);
+    if (since) parts.push({ text: since });
+  } else if (isOnToday(item)) parts.push({ text: "On Today" });
+  else if (item.showOn && view.value !== "upcoming") parts.push({ text: dayLabel(item.showOn) });
+  return parts;
+}
 
 /** Today also lists what was finished today, after these. */
 const openItems = computed(() =>
@@ -478,7 +498,10 @@ onUnmounted(() => {
 
 <template>
   <div class="app" :class="{ expanded }">
-    <nav aria-label="Views">
+    <!-- The window has no title bar of its own, so its edges move it. -->
+    <div class="drag-strip" data-tauri-drag-region />
+    <nav aria-label="Views" data-tauri-drag-region="deep">
+      <p class="app-name">{{ appName }}</p>
       <button
         v-for="v in VIEWS"
         :key="v.id"
@@ -486,25 +509,33 @@ onUnmounted(() => {
         :aria-current="v.id === view ? 'page' : undefined"
         @click="show(v.id)"
       >
-        <span>{{ v.label }}</span>
+        <AppIcon :name="v.id" />
+        <span class="grow">{{ v.label }}</span>
         <span v-if="counts[v.id] && v.id !== 'done'" class="count">{{ counts[v.id] }}</span>
       </button>
+      <CatFace class="cat" />
     </nav>
 
     <main>
-      <div class="heading">
-        <h1>{{ current.label }}</h1>
-        <button type="button" @click="addNew">New <kbd>⌘N</kbd></button>
+      <div class="heading" data-tauri-drag-region="deep">
+        <div>
+          <h1>{{ current.label }}</h1>
+          <p v-if="view === 'digest' || view === 'today'" class="date">{{ longDate() }}</p>
+        </div>
+        <button type="button" class="new" title="New item (⌘N)" @click="addNew">
+          <AppIcon name="plus" :size="18" :weight="3" /> New
+        </button>
       </div>
-      <p v-if="view === 'digest'" class="date">{{ longDate() }}</p>
       <p v-if="notice" class="notice" role="status">
-        {{ notice }} <button type="button" @click="notice = ''">Dismiss</button>
+        <span>{{ notice }}</span> <button type="button" @click="notice = ''">Dismiss</button>
       </p>
       <p v-if="movedItem" class="notice" role="status">
-        “{{ movedItem.title }}” moved to {{ VIEWS.find((v) => v.id === homeView(movedItem!))!.label }}.
+        <span>
+          “{{ movedItem.title }}” moved to {{ VIEWS.find((v) => v.id === homeView(movedItem!))!.label }}.
+        </span>
         <button type="button" @click="showMoved">Show</button>
       </p>
-      <p v-if="error" class="error" role="alert">{{ error }}</p>
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
 
       <div class="list">
         <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ current.empty }}</p>
@@ -533,24 +564,15 @@ onUnmounted(() => {
                 :aria-label="`Complete ${item.title}`"
                 @change="close(item.id, ($event.target as HTMLInputElement).checked ? 'completed' : null)"
               />
-              <span v-else class="note-mark" aria-label="Note">–</span>
+              <AppIcon v-else name="notes" :size="20" class="note-mark" />
               <button type="button" @click="pick(item)">
                 <span class="item-title">{{ item.title }}</span>
-                <span v-if="item.closedAs === 'notPlanned'" class="meta">Not planned</span>
-                <span v-if="item.waiting" class="meta">
-                  Waiting{{ item.waitingOn ? ` on ${item.waitingOn}` : "" }}
+                <span v-if="details(item).length" class="meta">
+                  <template v-for="(part, i) in details(item)" :key="part.text">
+                    <template v-if="i"> · </template>
+                    <span :class="{ 'past-due': part.pastDue }">{{ part.text }}</span>
+                  </template>
                 </span>
-                <span v-if="item.alarmTime && item.showOn! >= dateIn(0)" class="meta">
-                  Alarm {{ timeLabel(item.alarmTime) }}
-                </span>
-                <span v-if="item.dueOn && item.status === 'open'" class="meta" :class="{ 'past-due': item.pastDue }">
-                  {{ dueLabel(item) }}
-                </span>
-                <template v-if="view === 'today' || (view === 'digest' && isOnToday(item))">
-                  <span v-if="sinceLabel(item)" class="meta">{{ sinceLabel(item) }}</span>
-                </template>
-                <span v-else-if="isOnToday(item)" class="meta">On Today</span>
-                <span v-else-if="item.showOn && view !== 'upcoming'" class="meta">{{ dayLabel(item.showOn) }}</span>
               </button>
             </li>
             <li
@@ -570,6 +592,7 @@ onUnmounted(() => {
           class="inbox-link"
           @click="show('inbox')"
         >
+          <AppIcon name="inbox" />
           {{ counts.inbox }} {{ counts.inbox === 1 ? "item" : "items" }} in Inbox without a date
         </button>
       </div>
@@ -586,6 +609,6 @@ onUnmounted(() => {
       @remove="remove(selected!.id)"
       @toggle-expanded="setExpanded(!expanded)"
     />
-    <p v-else class="detail empty">Select an item to see its notes.</p>
+    <p v-else class="detail empty">Pick an item to see its notes.</p>
   </div>
 </template>
