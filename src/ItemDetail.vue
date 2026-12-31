@@ -1,7 +1,19 @@
 <script setup lang="ts">
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
-import { dateIn, dayLabel, sinceLabel, timeLabel, type ClosedAs, type Item, type ItemEdit } from "./items";
+import {
+  dateIn,
+  dayLabel,
+  prSinceLabel,
+  sinceLabel,
+  timeLabel,
+  webAddress,
+  type ClosedAs,
+  type Item,
+  type ItemEdit,
+  type PrStep,
+} from "./items";
 import NotesEditor from "./NotesEditor.vue";
 import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
@@ -10,6 +22,8 @@ const props = defineProps<{
   item: Item;
   expanded: boolean;
   lists: { id: number; name: string; shown: boolean }[];
+  /** Whether tasks can be marked "PR open". */
+  prTracking: boolean;
   /** Resolves to the new list's id, or to null if it couldn't be made. */
   createList: (name: string) => Promise<number | null>;
 }>();
@@ -18,6 +32,7 @@ const emit = defineEmits<{
   save: [edit: ItemEdit, moved: boolean];
   /** Finishes the item, or reopens it with null. */
   close: [closedAs: ClosedAs | null];
+  pr: [step: PrStep];
   remove: [];
   toggleExpanded: [];
 }>();
@@ -26,6 +41,7 @@ const draft = reactive({
   title: props.item.title,
   notes: props.item.notes,
   waitingOn: props.item.waitingOn ?? "",
+  prLink: props.item.prLink ?? "",
   ...placement(props.item),
 });
 // The time being picked. It only becomes the item's alarm with the Set alarm button.
@@ -46,6 +62,7 @@ const newList = ref<string | null>(null);
 const newListInput = ref<HTMLInputElement>();
 const titleInput = ref<HTMLTextAreaElement>();
 const waitingOnInput = ref<HTMLInputElement>();
+const prLinkInput = ref<HTMLInputElement>();
 const notesEditor = ref<InstanceType<typeof NotesEditor>>();
 let lastTitle = props.item.title;
 
@@ -111,6 +128,7 @@ function save(moved: boolean) {
       alarmTime: draft.alarmTime || null,
       dueOn: draft.dueOn || null,
       waitingOn: draft.waitingOn || null,
+      prLink: draft.prLink.trim() || null,
     },
     moved,
   );
@@ -161,7 +179,7 @@ function clearDue() {
   save(true);
 }
 
-const alarmShown = computed(() => !!alarmDay.value && (!!draft.alarmTime || addingAlarm.value));
+const alarmShown = computed(() => !props.item.inReview && !!alarmDay.value && (!!draft.alarmTime || addingAlarm.value));
 
 async function addAlarm() {
   addingAlarm.value = true;
@@ -176,6 +194,7 @@ function clearAlarm() {
 }
 
 const isToday = computed(() => {
+  if (props.item.inReview) return false;
   const today = dateIn(0);
   return [draft.showOn, draft.dueOn].some((day) => day && day <= today);
 });
@@ -273,7 +292,12 @@ const day = computed(() => [draft.showOn, draft.dueOn].filter(Boolean).sort()[0]
 
 /** Where the item is now, in a word or two under its title. */
 const where = computed(() => {
-  if (props.item.status === "done") return props.item.closedAs === "notPlanned" ? "Not planned" : "Completed";
+  const { item } = props;
+  if (item.status === "done") {
+    if (item.closedAs === "notPlanned") return "Not planned";
+    return props.prTracking && item.prState === "merged" ? "PR merged" : "Completed";
+  }
+  if (item.inReview) return "In review";
   if (isToday.value) return "Today";
   if (draft.later) return "Later";
   if (day.value) return dayLabel(day.value);
@@ -281,7 +305,28 @@ const where = computed(() => {
   return listName.value ?? "No date";
 });
 
+/** With the PR open its day doesn't matter, so this takes the place of the date menu. */
+const prMenu = computed<MenuItem[][]>(() => [
+  [
+    { label: "In review", checked: true, run: () => {} },
+    { label: "Changes requested", hint: "P", checked: false, run: () => emit("pr", "changesRequested") },
+    { label: "Merged", hint: "⌘↩", checked: false, run: () => emit("close", "completed") },
+  ],
+]);
+
+/** The PR's link has a place once there's a PR, and stays while it has one. */
+const prShown = computed(
+  () => props.prTracking && draft.kind === "task" && (!!props.item.prState || !!draft.prLink),
+);
+const prAddress = computed(() => webAddress(draft.prLink));
+
+function openPrLink() {
+  if (prAddress.value) openUrl(prAddress.value).catch((e) => console.error("couldn't open the link:", e));
+}
+
+const whenLabel = computed(() => (props.item.inReview ? "Pull request" : "Move to another day"));
 const whenMenu = computed<MenuItem[][]>(() => {
+  if (props.item.inReview) return prMenu.value;
   const { showOn, later, listId } = draft;
   const [today, tomorrow] = [dateIn(0), dateIn(1)];
   return [
@@ -315,6 +360,9 @@ const moreMenu = computed<MenuItem[][]>(() => {
     item.id && isTask && item.status === "open"
       ? [{ label: "Not planned", hint: "X", run: () => emit("close", "notPlanned") }]
       : [];
+  if (finish.length && props.prTracking && !item.inReview) {
+    finish.unshift({ label: "PR open", hint: "P", run: () => emit("pr", "open") });
+  }
   const set: MenuItem[] = [
     {
       label: draft.waiting ? "Stop waiting" : "Waiting on…",
@@ -330,7 +378,8 @@ const moreMenu = computed<MenuItem[][]>(() => {
     { label: props.expanded ? "Back to tasks" : "Fill the window", hint: "⇧⌘F", run: () => emit("toggleExpanded") },
   ];
   if (item.id) rare.push({ label: "Delete…", danger: true, run: () => (menu.value = "delete") });
-  return [finish, set, rare].filter((group) => group.length);
+  // Nothing to plan while the PR is open.
+  return [finish, item.inReview ? [] : set, rare].filter((group) => group.length);
 });
 
 const deleteMenu: MenuItem[][] = [
@@ -339,6 +388,10 @@ const deleteMenu: MenuItem[][] = [
     { label: "Delete", danger: true, run: () => emit("remove") },
   ],
 ];
+
+const finishLabel = computed(() =>
+  props.item.status === "done" ? "Reopen" : props.item.inReview ? "Merged" : "Done",
+);
 
 function setKind(kind: Item["kind"]) {
   draft.kind = kind;
@@ -360,6 +413,10 @@ defineExpose({
   async editWaitingOn() {
     await nextTick();
     waitingOnInput.value?.focus();
+  },
+  async editPrLink() {
+    await nextTick();
+    prLinkInput.value?.focus();
   },
 });
 </script>
@@ -387,7 +444,7 @@ defineExpose({
       <button
         type="button"
         class="day"
-        title="Move to another day"
+        :title="whenLabel"
         aria-haspopup="menu"
         :aria-expanded="menu === 'when' && underDay"
         @click="toggleWhen(true)"
@@ -395,11 +452,13 @@ defineExpose({
         {{ where }}
       </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
+      <span v-if="item.inReview">{{ prSinceLabel(item) }}</span>
+      <span v-if="prTracking && item.prState === 'changesRequested'">Changes requested</span>
       <span v-if="listName && listName !== where">{{ listName }}</span>
       <PopMenu
         v-if="menu === 'when' && underDay"
         class="under-day"
-        label="Move to another day"
+        :label="whenLabel"
         :groups="whenMenu"
         @close="menu = ''"
       />
@@ -426,7 +485,7 @@ defineExpose({
           <AppIcon name="close" :size="14" :weight="3" />
         </button>
       </span>
-      <span v-if="draft.dueOn || addingDue" class="field" :class="{ 'past-due': item.pastDue }">
+      <span v-if="!item.inReview && (draft.dueOn || addingDue)" class="field" :class="{ 'past-due': item.pastDue }">
         <label>
           Due
           <input ref="dueInput" v-model="draft.dueOn" type="date" @change="save(true)" />
@@ -453,7 +512,24 @@ defineExpose({
         </button>
       </form>
       <span v-if="alarmShown && alarmStatus" class="hint" role="status">{{ alarmStatus }}</span>
-      <label v-if="draft.waiting" class="field waiting-on">
+      <span v-if="prShown" class="field wide">
+        <label>
+          PR
+          <input
+            ref="prLinkInput"
+            v-model="draft.prLink"
+            aria-label="Link to the PR"
+            placeholder="paste its link, if you like"
+            spellcheck="false"
+            @input="save(false)"
+            @keydown.enter="prLinkInput?.blur()"
+          />
+        </label>
+        <button v-if="prAddress" type="button" aria-label="Open the PR" title="Open the PR" @click="openPrLink">
+          <AppIcon name="open" :weight="2.8" />
+        </button>
+      </span>
+      <label v-if="draft.waiting && !item.inReview" class="field wide">
         Waiting on
         <input ref="waitingOnInput" v-model="draft.waitingOn" placeholder="who or what?" @input="save(false)" />
       </label>
@@ -464,7 +540,7 @@ defineExpose({
     <PopMenu
       v-if="menu === 'when' && !underDay"
       class="above-dock"
-      label="Move to another day"
+      :label="whenLabel"
       :groups="whenMenu"
       @close="menu = ''"
     />
@@ -483,21 +559,21 @@ defineExpose({
         v-if="item.id && item.kind === 'task'"
         type="button"
         class="go"
-        :title="item.status === 'open' ? 'Complete (⌘↩)' : 'Reopen (⌘↩)'"
+        :title="`${finishLabel} (⌘↩)`"
         @click="emit('close', item.status === 'open' ? 'completed' : null)"
       >
         <AppIcon v-if="item.status === 'open'" name="check" :size="18" :weight="3" />
-        {{ item.status === "open" ? "Done" : "Reopen" }}
+        {{ finishLabel }}
       </button>
       <button
         type="button"
-        aria-label="Move to another day"
-        title="Move to another day"
+        :aria-label="whenLabel"
+        :title="whenLabel"
         aria-haspopup="menu"
         :aria-expanded="menu === 'when' && !underDay"
         @click="toggleWhen(false)"
       >
-        <AppIcon name="calendar" :size="20" :weight="2.1" />
+        <AppIcon :name="item.inReview ? 'review' : 'calendar'" :size="20" :weight="2.1" />
       </button>
       <button
         type="button"

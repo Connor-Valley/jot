@@ -593,6 +593,11 @@ li.crossed-off {
   font-weight: 700;
 }
 
+.settings li.extra {
+  gap: 14px;
+  padding: 9px 14px;
+}
+
 .settings li button {
   flex: none;
   align-self: center;
@@ -825,11 +830,18 @@ input.switch[type="checkbox"]:checked::before {
   background: none;
 }
 
-.waiting-on {
+.wide {
   flex: 1 1 100%;
 }
 
-.waiting-on input {
+.wide label {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+  min-width: 0;
+}
+
+.wide input {
   flex: 1;
   min-width: 0;
 }

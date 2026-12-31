@@ -15,16 +15,19 @@ import {
   dueLabel,
   emptyText,
   homeView,
+  isCrossedOff,
   isOnToday,
   listIdOf,
   listView,
   nameOf,
+  prSinceLabel,
   sinceLabel,
   timeLabel,
   usualName,
   type ClosedAs,
   type Item,
   type ItemEdit,
+  type PrStep,
   type Reschedule,
   type SidebarEntry,
   type View,
@@ -63,9 +66,10 @@ const newItem = ref<NewItem>({ id: 0, key: "new-0", view: "today" });
 const isBlank = computed(() => selected.value?.id === 0);
 /** The page for a new item, on the right whenever nothing is selected. */
 const blankPage = ref<Item>(blankItem("today"));
-/** Finished items aren't added by hand, so Done has no page for a new one. */
+/** Items get to these from somewhere else, so they have no page for a new one. */
+const isForMovedItems = (view: View) => view === "done" || view === "review";
 const shown = computed(
-  () => selected.value ?? (view.value === "done" || settingsOpen.value ? null : blankPage.value),
+  () => selected.value ?? (isForMovedItems(view.value) || settingsOpen.value ? null : blankPage.value),
 );
 /** Stays the same when a new item gets its id, so typing isn't interrupted. */
 const detailKey = computed(() =>
@@ -74,8 +78,8 @@ const detailKey = computed(() =>
 
 let newItems = 0;
 function resetBlankPage() {
-  // Nothing is added to Done, and the digest is mostly about today.
-  const target = view.value === "done" ? "inbox" : view.value === "digest" ? "today" : view.value;
+  // The digest is mostly about today.
+  const target = isForMovedItems(view.value) ? "inbox" : view.value === "digest" ? "today" : view.value;
   newItem.value = { id: 0, key: `new-${++newItems}`, view: target };
   blankPage.value = blankItem(target);
 }
@@ -106,14 +110,33 @@ const inSidebar = computed(() => entries.value.filter((e) => e.shown || e.view =
 const lists = computed(() =>
   entries.value.filter(isList).map((e) => ({ id: listIdOf(e.view)!, name: nameOf(e), shown: e.shown })),
 );
+/** In review is only there with PR tracking on. */
+const prTracking = computed(() => !!entryOf("review"));
 const inboxCount = computed(() => entryOf("inbox")?.count ?? 0);
 
 const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
+const title = computed(() => {
+  if (settingsOpen.value) return "Settings";
+  return view.value === "digest" ? greeting() : viewName(view.value);
+});
+
+function greeting() {
+  const hour = new Date().getHours();
+  return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+}
+
 /** What a row says under its title. */
 function details(item: Item): { text: string; pastDue?: boolean }[] {
   const parts: { text: string; pastDue?: boolean }[] = [];
+  if (item.inReview) {
+    parts.push({ text: view.value === "today" ? "PR open" : prSinceLabel(item) });
+    if (item.listId) parts.push({ text: viewName(listView(item.listId)) });
+    return parts;
+  }
+  if (prTracking.value && item.prState === "merged") parts.push({ text: "PR merged" });
+  if (prTracking.value && item.prState === "changesRequested") parts.push({ text: "Changes requested" });
   if (item.closedAs === "notPlanned") parts.push({ text: "Not planned" });
   if (item.waiting) parts.push({ text: `Waiting${item.waitingOn ? ` on ${item.waitingOn}` : ""}` });
   if (item.alarmTime && item.showOn! >= dateIn(0)) parts.push({ text: `Alarm ${timeLabel(item.alarmTime)}` });
@@ -131,7 +154,7 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
 
 /** Today also lists what was finished today, after these. */
 const openItems = computed(() =>
-  view.value === "today" ? items.value.filter((i) => i.status === "open") : items.value,
+  view.value === "today" ? items.value.filter((i) => !isCrossedOff(i)) : items.value,
 );
 
 const groups = computed(() => {
@@ -140,11 +163,12 @@ const groups = computed(() => {
     return [
       { label: "Missed due date", items: items.value.filter((i) => i.pastDue) },
       { label: "Today", items: items.value.filter(isToday) },
-      { label: "Waiting", items: items.value.filter((i) => !i.pastDue && !isToday(i)) },
+      { label: viewName("review"), items: items.value.filter((i) => i.inReview) },
+      { label: viewName("waiting"), items: items.value.filter((i) => !i.pastDue && !i.inReview && !isToday(i)) },
     ].filter((group) => group.items.length);
   }
   if (view.value === "today") {
-    const crossedOff = items.value.filter((i) => i.status === "done");
+    const crossedOff = items.value.filter(isCrossedOff);
     return [
       { label: "", items: openItems.value },
       ...(crossedOff.length ? [{ label: "Completed today", items: crossedOff }] : []),
@@ -228,6 +252,14 @@ function changeSidebar(work: () => Promise<void>) {
     } finally {
       await load();
     }
+  });
+}
+
+function setPrTracking(on: boolean) {
+  changeSidebar(async () => {
+    await api.setPrTracking(on);
+    // It's behind the settings, so there has to be something to go back to.
+    if (!on && view.value === "review") view.value = "today";
   });
 }
 
@@ -403,7 +435,7 @@ function moveTo(item: Item, index: number) {
   if (openItems.value[index]?.id === item.id) return;
   const before = others[index]?.id ?? null;
   others.splice(index, 0, item);
-  items.value = [...others, ...items.value.filter((i) => i.status === "done")];
+  items.value = [...others, ...items.value.filter(isCrossedOff)];
   run(async () => {
     try {
       await api.moveToday(item.id, before);
@@ -419,7 +451,7 @@ const drag = ref<(RowDrag & { item: Item }) | null>(null);
 let justDragged = false;
 
 function startDrag(e: PointerEvent, item: Item) {
-  if (view.value !== "today" || item.status === "done" || e.button !== 0) return;
+  if (view.value !== "today" || isCrossedOff(item) || e.button !== 0) return;
   if ((e.target as HTMLElement).matches("input")) return;
   dragRow(e, {
     onDrag(to) {
@@ -448,7 +480,7 @@ function change(id: number, work: () => Promise<Item>) {
     explainStaying(item);
     if (selected.value?.id !== id) return;
     const listed = items.value.some((i) => i.id === id);
-    const crossedOff = listed && view.value === "today" && item.status === "done";
+    const crossedOff = listed && view.value === "today" && isCrossedOff(item);
     if (!wasListed || (listed && !crossedOff)) return;
     // An expanded item stays open rather than turning into the next one.
     if (!expanded.value) {
@@ -477,6 +509,22 @@ function toggleWaiting(item: Item) {
     explainStaying(updated);
     if (wasListed && !items.value.some((i) => i.id === item.id)) movedItem.value = updated;
     if (stillSelected) await detail.value?.editWaitingOn();
+  });
+}
+
+/** Marks a task "PR open", or puts one in review back on Today. */
+function setPr(item: Item, step: PrStep) {
+  notice.value = "";
+  if (step !== "open") return change(item.id, () => api.setPr(item.id, step));
+  // Stays selected, so its link can be pasted.
+  run(async () => {
+    const wasListed = items.value.some((i) => i.id === item.id);
+    const updated = await api.setPr(item.id, step);
+    const stillSelected = selected.value?.id === item.id;
+    if (stillSelected) selected.value = updated;
+    await load();
+    if (wasListed && !items.value.some((i) => i.id === item.id)) movedItem.value = updated;
+    if (stillSelected) await detail.value?.editPrLink();
   });
 }
 
@@ -552,9 +600,16 @@ function onKeydown(e: KeyboardEvent) {
   if (!item?.id || item.status === "done") return;
 
   const key = e.key.toLowerCase();
+  if (item.inReview && (key in RESCHEDULE_KEYS || key === "w" || key === "d")) {
+    e.preventDefault();
+    notice.value = `“${item.title}” is in review. Press P to put it back on Today.`;
+    return;
+  }
   if (key in RESCHEDULE_KEYS) change(item.id, () => api.reschedule(item.id, RESCHEDULE_KEYS[key]));
   else if (key === "w") toggleWaiting(item);
-  else if (key === "x" && item.kind === "task") change(item.id, () => api.close(item.id, "notPlanned"));
+  else if (key === "p" && prTracking.value && item.kind === "task") {
+    setPr(item, item.inReview ? "changesRequested" : "open");
+  } else if (key === "x" && item.kind === "task") change(item.id, () => api.close(item.id, "notPlanned"));
   else if (key === "d") detail.value?.pickDate();
   else return;
   e.preventDefault();
@@ -679,7 +734,7 @@ onUnmounted(() => {
     <main>
       <div class="heading" data-tauri-drag-region="deep">
         <div>
-          <h1>{{ settingsOpen ? "Settings" : viewName(view) }}</h1>
+          <h1>{{ title }}</h1>
           <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">
             {{ longDate() }}
             <button
@@ -709,10 +764,12 @@ onUnmounted(() => {
       <SidebarSettings
         v-if="settingsOpen"
         :entries="entries"
+        :pr-tracking="prTracking"
         @rename="(view, name) => changeSidebar(() => api.renameView(view, name))"
         @show="(view, shown) => changeSidebar(() => api.showView(view, shown))"
         @arrange="arrange"
         @remove="deleteList"
+        @pr-tracking="setPrTracking"
       />
       <div v-else class="list">
         <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ emptyText(view) }}</p>
@@ -728,16 +785,17 @@ onUnmounted(() => {
               :key="item.id"
               :class="{
                 selected: item.id === selected?.id,
-                'crossed-off': view === 'today' && item.status === 'done',
+                'crossed-off': view === 'today' && isCrossedOff(item),
                 'not-planned': item.closedAs === 'notPlanned',
                 dragging: item.id === drag?.item.id,
               }"
               @pointerdown="startDrag($event, item)"
             >
+              <AppIcon v-if="item.inReview && view !== 'today'" name="review" :size="20" class="note-mark" />
               <input
-                v-if="item.kind === 'task'"
+                v-else-if="item.kind === 'task'"
                 type="checkbox"
-                :checked="item.status === 'done'"
+                :checked="isCrossedOff(item)"
                 :aria-label="`Complete ${item.title}`"
                 @change="close(item.id, ($event.target as HTMLInputElement).checked ? 'completed' : null)"
               />
@@ -782,10 +840,12 @@ onUnmounted(() => {
       :item="shown"
       :expanded="expanded"
       :lists="lists"
+      :pr-tracking="prTracking"
       :create-list="createList"
       @focusin="startBlank"
       @save="(edit, moved) => save(shown!.id, edit, moved)"
       @close="(closedAs) => close(shown!.id, closedAs)"
+      @pr="(step) => setPr(shown!, step)"
       @remove="remove(shown!.id)"
       @toggle-expanded="setExpanded(!expanded)"
     />

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-type BuiltIn = "digest" | "inbox" | "today" | "waiting" | "later" | "notes" | "done";
+type BuiltIn = "digest" | "inbox" | "today" | "review" | "waiting" | "later" | "notes" | "done";
 /** A built-in view, or one of the user's own lists by its id. */
 export type View = BuiltIn | `list:${number}`;
 /** The days quick capture can pick. */
@@ -8,6 +8,8 @@ export type Day = "today" | "tomorrow";
 export type Kind = "task" | "note";
 /** The ways to finish an item. */
 export type ClosedAs = "completed" | "notPlanned";
+/** The steps of a pull request set by hand. Completing an item in review marks it merged. */
+export type PrStep = "open" | "changesRequested";
 
 export interface Item {
   id: number;
@@ -25,13 +27,17 @@ export interface Item {
   dueOn: string | null;
   /** The day it gets onto Today: `showOn`, or `dueOn` if that's sooner. */
   listDay: string | null;
-  /** Open, with a due date that has gone by. */
+  /** Still to do, with a due date that has gone by. */
   pastDue: boolean;
   waiting: boolean;
   waitingOn: string | null;
   later: boolean;
   /** One of the user's own lists. */
   listId: number | null;
+  prState: PrStep | "merged" | null;
+  prLink: string | null;
+  /** Its PR is open, so there's nothing to do for now. Never with PR tracking off. */
+  inReview: boolean;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -39,7 +45,7 @@ export interface Item {
 
 export type ItemEdit = Pick<
   Item,
-  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "dueOn" | "waiting" | "waitingOn" | "later" | "listId"
+  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "dueOn" | "waiting" | "waitingOn" | "later" | "listId" | "prLink"
 >;
 
 /** A view as it is in the sidebar, or would be if it's hidden. */
@@ -57,6 +63,7 @@ const BUILT_IN: Record<BuiltIn, { label: string; empty: string }> = {
   digest: { label: "Digest", empty: "Nothing for today, and nothing you're waiting on." },
   inbox: { label: "Inbox", empty: "Inbox is clear." },
   today: { label: "Today", empty: "Nothing for today." },
+  review: { label: "In review", empty: "No open PRs." },
   waiting: { label: "Waiting", empty: "Not waiting on anything." },
   later: { label: "Later", empty: "Nothing for later." },
   notes: { label: "Notes", empty: "No notes yet." },
@@ -94,6 +101,8 @@ export const api = {
   showView: (view: View, shown: boolean) => invoke<void>("show_view", { view: toRust(view), shown }),
   /** Takes every list, or every built-in view that can move, in their new order. */
   arrangeViews: (views: View[]) => invoke<void>("arrange_views", { views: views.map(toRust) }),
+  /** In review is only in the sidebar's entries while it's on. */
+  setPrTracking: (on: boolean) => invoke<void>("set_pr_tracking", { on }),
   create: (title: string, view: View) => invoke<Item>("create_item", { title, view: toRust(view) }),
   capture: (title: string, notes: string, day: Day | null, listId: number | null) =>
     invoke<void>("capture_item", { title, notes, day, listId }),
@@ -104,6 +113,8 @@ export const api = {
   /** Puts an item on Today just above another, or at the end. */
   moveToday: (id: number, before: number | null) =>
     invoke<void>("move_today_item", { id, before }),
+  /** Puts a task in In review, or back on Today because changes were requested. */
+  setPr: (id: number, state: PrStep) => invoke<Item>("set_item_pr", { id, state }),
   /** Finishes an item, or reopens it with null. */
   close: (id: number, closedAs: ClosedAs | null) => invoke<Item>("close_item", { id, closedAs }),
   remove: (id: number) => invoke<void>("delete_item", { id }),
@@ -112,7 +123,10 @@ export const api = {
 /** The local date `n` days from now, as YYYY-MM-DD. */
 export function dateIn(n: number): string {
   const now = new Date();
-  const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
+  return localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+}
+
+function localDate(date: Date): string {
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
@@ -136,6 +150,9 @@ export function blankItem(view: View): Item {
     waitingOn: null,
     later: view === "later",
     listId: listIdOf(view),
+    prState: null,
+    prLink: null,
+    inReview: false,
     createdAt: "",
     updatedAt: "",
     completedAt: null,
@@ -143,11 +160,15 @@ export function blankItem(view: View): Item {
 }
 
 export const isOnToday = (item: Item) =>
-  item.status === "open" && !!item.listDay && item.listDay <= dateIn(0);
+  item.status === "open" && !item.inReview && !!item.listDay && item.listDay <= dateIn(0);
+
+/** Finished, or off your plate while its PR is open. */
+export const isCrossedOff = (item: Item) => item.status === "done" || item.inReview;
 
 /** The view to find an item in. */
 export function homeView(item: Item): View {
   if (item.status === "done") return "done";
+  if (item.inReview) return "review";
   if (isOnToday(item)) return "today";
   if (item.later || item.listDay) return "later";
   if (item.waiting) return "waiting";
@@ -189,6 +210,24 @@ export const sinceLabel = (item: Item) =>
   item.status === "open" && item.showOn && item.showOn < dateIn(0)
     ? `On your list since ${dayInText(item.showOn)}`
     : "";
+
+/** How long the PR of an item in review has been open. */
+export function prSinceLabel(item: Item): string {
+  const day = localDate(new Date(item.completedAt!));
+  return day === dateIn(0) ? "PR opened today" : `PR open since ${dayInText(day)}`;
+}
+
+/** The address a pasted link opens, or null if it isn't one. */
+export function webAddress(link: string): string | null {
+  const text = link.trim();
+  if (!text || /\s/.test(text)) return null;
+  const address = /^https?:\/\//i.test(text) ? text : `https://${text}`;
+  try {
+    return new URL(address).hostname.includes(".") ? address : null;
+  } catch {
+    return null;
+  }
+}
 
 /** "Today", "Tomorrow", or a short date such as "Fri, Jan 2". */
 export function dayLabel(date: string): string {

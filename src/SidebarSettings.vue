@@ -4,7 +4,7 @@ import AppIcon from "./AppIcon.vue";
 import { dragRow, type RowDrag } from "./drag";
 import { listIdOf, nameOf, usualName, type SidebarEntry, type View } from "./items";
 
-const props = defineProps<{ entries: SidebarEntry[] }>();
+const props = defineProps<{ entries: SidebarEntry[]; prTracking: boolean }>();
 const emit = defineEmits<{
   rename: [view: View, name: string];
   show: [view: View, shown: boolean];
@@ -12,6 +12,7 @@ const emit = defineEmits<{
   arrange: [views: View[]];
   /** Deletes a list but not its items. */
   remove: [listId: number];
+  prTracking: [on: boolean];
 }>();
 
 /** The list whose delete button was pressed, until it's confirmed. */
@@ -134,6 +135,30 @@ function remove(view: View) {
           aria-hidden="true"
           :style="{ top: `${drag.lineY}px` }"
         />
+      </ul>
+    </section>
+    <section>
+      <h2>Extras</h2>
+      <ul>
+        <li class="extra">
+          <label class="grow" for="pr-tracking">
+            <span class="item-title">PR tracking</span>
+            <span id="pr-tracking-about" class="meta">
+              Mark a task “PR open” and it waits in In review until it’s merged or needs changes. You set
+              it by hand.
+            </span>
+          </label>
+          <input
+            id="pr-tracking"
+            type="checkbox"
+            class="switch"
+            role="switch"
+            aria-label="PR tracking"
+            aria-describedby="pr-tracking-about"
+            :checked="prTracking"
+            @change="emit('prTracking', ($event.target as HTMLInputElement).checked)"
+          />
+        </li>
       </ul>
     </section>
   </div>
