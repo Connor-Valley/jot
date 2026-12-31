@@ -128,8 +128,8 @@ function greeting() {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** The colored tag on a task with a PR. In review ones have the icon instead of a checkbox already. */
-function prTag(item: Item): string {
+/** What the PR icon at the end of a row means, or nothing without one. In review they start with it. */
+function prMark(item: Item): string {
   if (!prTracking.value || item.status === "done") return "";
   if (item.prState === "changesRequested") return "Changes requested";
   return item.inReview && view.value === "today" ? "PR open" : "";
@@ -139,10 +139,11 @@ function prTag(item: Item): string {
 function details(item: Item): { text: string; pastDue?: boolean }[] {
   const parts: { text: string; pastDue?: boolean }[] = [];
   if (item.inReview) {
-    if (!prTag(item)) parts.push({ text: prSinceLabel(item) });
+    parts.push({ text: view.value === "today" ? "PR open" : prSinceLabel(item) });
     if (item.listId) parts.push({ text: viewName(listView(item.listId)) });
     return parts;
   }
+  if (prTracking.value && item.prState === "changesRequested") parts.push({ text: "Changes requested" });
   if (item.status === "done") {
     // On Today they're under "Completed today", so only the other ways need a word.
     if (view.value !== "today") parts.push({ text: closedLabel(item, prTracking.value) });
@@ -855,18 +856,21 @@ onUnmounted(() => {
               <AppIcon v-else name="notes" :size="20" class="note-mark" />
               <button type="button" @click="pick(item)">
                 <span class="item-title">{{ item.title }}</span>
-                <span v-if="prTag(item) || details(item).length" class="meta">
-                  <span v-if="prTag(item)" class="pr-tag" :class="{ changes: !item.inReview }">
-                    <AppIcon name="review" :size="13" :weight="3" /> {{ prTag(item) }}
-                  </span>
-                  <span>
-                    <template v-for="(part, i) in details(item)" :key="part.text">
-                      <template v-if="i"> · </template>
-                      <span :class="{ 'past-due': part.pastDue }">{{ part.text }}</span>
-                    </template>
-                  </span>
+                <span v-if="details(item).length" class="meta">
+                  <template v-for="(part, i) in details(item)" :key="part.text">
+                    <template v-if="i"> · </template>
+                    <span :class="{ 'past-due': part.pastDue }">{{ part.text }}</span>
+                  </template>
                 </span>
               </button>
+              <span
+                v-if="prMark(item)"
+                class="pr-mark"
+                :class="{ changes: !item.inReview }"
+                :title="prMark(item)"
+              >
+                <AppIcon name="review" :size="18" :weight="2.4" />
+              </span>
               <!-- The next row moves under the pointer, so a double click only counts once. -->
               <button
                 type="button"

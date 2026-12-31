@@ -499,6 +499,22 @@ li .row-trash {
   opacity: 0;
 }
 
+/* At the end of the row, with the trash icon to its left. */
+.pr-mark {
+  display: grid;
+  flex: none;
+  margin-right: 14px;
+  color: var(--muted);
+}
+
+.pr-mark.changes {
+  color: var(--pr-changes);
+}
+
+.pr-mark + .row-trash {
+  right: 40px;
+}
+
 li:hover .row-trash,
 .row-trash:focus-visible {
   opacity: 1;
@@ -572,37 +588,8 @@ li button {
 }
 
 .meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 7px;
-  align-items: center;
   font-size: 12.5px;
   color: var(--muted);
-}
-
-/* On a task with a PR */
-.pr-tag {
-  display: inline-flex;
-  gap: 4px;
-  flex: none;
-  align-items: center;
-  margin: 2px 0;
-  padding: 1px 9px 1px 7px;
-  font-size: 12.5px;
-  font-weight: 800;
-  color: var(--pr-text);
-  white-space: nowrap;
-  background: var(--pr);
-  border-radius: 10px;
-}
-
-.pr-tag.changes {
-  color: var(--pr-changes-text);
-  background: var(--pr-changes);
-}
-
-.where .pr-tag {
-  margin: -1px 0;
 }
 
 li.compact {
