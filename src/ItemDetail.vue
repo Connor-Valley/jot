@@ -32,6 +32,7 @@ function placement(item: Item) {
     kind: item.kind,
     showOn: item.showOn ?? "",
     alarmTime: item.alarmTime ?? "",
+    dueOn: item.dueOn ?? "",
     waiting: item.waiting,
     later: item.later,
   };
@@ -48,11 +49,18 @@ watch(
   (time) => (alarmInput.value = time ?? ""),
 );
 
-/** Whether a time on the item's day is over, so an alarm then would never ring. */
-function hasPassed(time: string) {
+/** A new alarm rings on the item's day, or today if it's already on the list. */
+const alarmDay = computed(() => {
+  const today = dateIn(0);
+  if (draft.dueOn && draft.dueOn <= today) return today;
+  return draft.showOn && draft.showOn < today ? today : draft.showOn;
+});
+
+/** Whether a time is over on a day, so an alarm then would never ring. */
+function hasPassed(time: string, day = alarmDay.value) {
   const now = new Date();
   const clock = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
-  return `${draft.showOn}T${time}` <= `${dateIn(0)}T${clock}`;
+  return `${day}T${time}` <= `${dateIn(0)}T${clock}`;
 }
 
 const alarmStatus = computed(() => {
@@ -62,7 +70,7 @@ const alarmStatus = computed(() => {
   }
   if (!draft.alarmTime) return "";
   const label = timeLabel(draft.alarmTime);
-  return hasPassed(draft.alarmTime) ? `Alarm was at ${label}` : `✓ Alarm set for ${label}`;
+  return hasPassed(draft.alarmTime, draft.showOn) ? `Alarm was at ${label}` : `✓ Alarm set for ${label}`;
 });
 
 function save(moved: boolean) {
@@ -73,6 +81,7 @@ function save(moved: boolean) {
       title: draft.title.trim() || lastTitle,
       showOn: draft.showOn || null,
       alarmTime: draft.alarmTime || null,
+      dueOn: draft.dueOn || null,
       waitingOn: draft.waitingOn || null,
     },
     moved,
@@ -89,13 +98,28 @@ function leaveTitle() {
   else draft.title = lastTitle;
 }
 
+function clearDue() {
+  draft.dueOn = "";
+  save(true);
+}
+
 function setDate(date: string) {
   draft.showOn = date;
   save(true);
 }
 
+/** Whether the alarm rang on an earlier day, so the same time can be set again. */
+const alarmIsOld = computed(() => !!draft.alarmTime && draft.showOn < dateIn(0));
+
+/** One that's already on the list keeps the day it was added. */
+function setToday() {
+  if (draft.showOn && draft.showOn <= dateIn(0)) return;
+  setDate(dateIn(0));
+}
+
 function setAlarm(time: string) {
   if (time && hasPassed(time)) return;
+  if (time) draft.showOn = alarmDay.value;
   draft.alarmTime = time;
   save(true);
 }
@@ -146,9 +170,14 @@ defineExpose({
         Show on <kbd>D</kbd>
         <input ref="dateInput" v-model="draft.showOn" type="date" @change="save(true)" />
       </label>
-      <button type="button" @click="setDate(dateIn(0))">Today <kbd>T</kbd></button>
+      <button type="button" @click="setToday">Today <kbd>T</kbd></button>
       <button type="button" @click="setDate(dateIn(1))">Tomorrow <kbd>M</kbd></button>
       <button v-if="draft.showOn" type="button" @click="setDate('')">Clear date</button>
+      <label :class="{ 'past-due': item.pastDue }">
+        Due
+        <input v-model="draft.dueOn" type="date" @change="save(true)" />
+      </label>
+      <button v-if="draft.dueOn" type="button" @click="clearDue">Clear due date</button>
       <label><input v-model="draft.later" type="checkbox" @change="save(true)" /> Later <kbd>L</kbd></label>
       <label><input v-model="draft.waiting" type="checkbox" @change="save(true)" /> Waiting <kbd>W</kbd></label>
       <input
@@ -160,13 +189,13 @@ defineExpose({
         placeholder="Waiting on…"
         @input="save(false)"
       />
-      <form v-if="draft.showOn" class="alarm" @submit.prevent="setAlarm(alarmInput)">
+      <form v-if="alarmDay" class="alarm" @submit.prevent="setAlarm(alarmInput)">
         <label>
           Alarm
           <input v-model="alarmInput" type="time" />
         </label>
         <button
-          v-if="alarmInput !== draft.alarmTime || !draft.alarmTime"
+          v-if="alarmInput !== draft.alarmTime || !draft.alarmTime || alarmIsOld"
           type="submit"
           :disabled="!alarmInput || hasPassed(alarmInput)"
         >

@@ -6,7 +6,10 @@ import {
   api,
   dateIn,
   dayLabel,
+  dueLabel,
   homeView,
+  isOnToday,
+  sinceLabel,
   timeLabel,
   VIEWS,
   type Item,
@@ -34,19 +37,31 @@ const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
 const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
+/** Today also lists what was finished today, after these. */
+const openItems = computed(() =>
+  view.value === "today" ? items.value.filter((i) => i.status === "open") : items.value,
+);
+
 const groups = computed(() => {
   if (view.value === "digest") {
-    const isToday = (i: Item) => !i.overdue && !!i.showOn && i.showOn <= dateIn(0);
+    const isToday = (i: Item) => !i.pastDue && isOnToday(i);
     return [
-      { label: "Overdue", items: items.value.filter((i) => i.overdue) },
+      { label: "Missed due date", items: items.value.filter((i) => i.pastDue) },
       { label: "Today", items: items.value.filter(isToday) },
-      { label: "Waiting", items: items.value.filter((i) => !i.overdue && !isToday(i)) },
+      { label: "Waiting", items: items.value.filter((i) => !i.pastDue && !isToday(i)) },
     ].filter((group) => group.items.length);
+  }
+  if (view.value === "today") {
+    const crossedOff = items.value.filter((i) => i.status === "done");
+    return [
+      { label: "", items: openItems.value },
+      ...(crossedOff.length ? [{ label: "Crossed off today", items: crossedOff }] : []),
+    ];
   }
   if (view.value !== "upcoming") return [{ label: "", items: items.value }];
   const byDate = new Map<string, Item[]>();
   for (const item of items.value) {
-    const date = item.showOn!;
+    const date = item.listDay!;
     byDate.set(date, [...(byDate.get(date) ?? []), item]);
   }
   return [...byDate].map(([date, items]) => ({ label: dayLabel(date), items }));
@@ -128,6 +143,7 @@ function save(id: number, edit: ItemEdit, moved: boolean) {
     if (thisSave === latestSave && selected.value?.id === id) selected.value = item;
     if (moved) {
       await load();
+      explainStaying(item);
       const left = !items.value.some((i) => i.id === id);
       if (left && view.value === from && selected.value?.id === id) await follow(item);
     } else items.value = items.value.map((i) => (i.id === id ? item : i));
@@ -182,18 +198,110 @@ function step(by: 1 | -1) {
   select(list[Math.max(0, Math.min(next, list.length - 1))]);
 }
 
+/** A due date keeps an item on Today, so putting it off seems to do nothing. */
+function explainStaying(item: Item) {
+  if (!isOnToday(item) || !item.dueOn || item.dueOn > dateIn(0)) return;
+  if (!item.later && !(item.showOn && item.showOn > dateIn(0))) return;
+  notice.value = `“${item.title}” stays on Today because of its due date.`;
+}
+
+/** Moves an item on Today, and shows it there before it's saved. */
+function moveTo(item: Item, index: number) {
+  const others = openItems.value.filter((i) => i.id !== item.id);
+  if (openItems.value[index]?.id === item.id) return;
+  const before = others[index]?.id ?? null;
+  others.splice(index, 0, item);
+  items.value = [...others, ...items.value.filter((i) => i.status === "done")];
+  run(async () => {
+    try {
+      await api.moveToday(item.id, before);
+    } finally {
+      await load();
+    }
+  });
+}
+
+/** Set while an item on Today is dragged. `to` is its new place among the others. */
+const drag = ref<{ item: Item; to: number; lineY: number } | null>(null);
+/** A drag ends with a click on the item, which shouldn't also open it. */
+let justDragged = false;
+
+function startDrag(e: PointerEvent, item: Item) {
+  if (view.value !== "today" || item.status === "done" || e.button !== 0) return;
+  if ((e.target as HTMLElement).matches("input")) return;
+  const row = e.currentTarget as HTMLElement;
+  const list = row.parentElement!;
+  const scroller = list.closest<HTMLElement>(".list")!;
+  const startY = e.clientY;
+
+  const move = (e: PointerEvent) => {
+    // A few pixels are just an unsteady click.
+    if (!drag.value && Math.abs(e.clientY - startY) < 5) return;
+    const edges = scroller.getBoundingClientRect();
+    if (e.clientY < edges.top + 24) scroller.scrollTop -= 8;
+    else if (e.clientY > edges.bottom - 24) scroller.scrollTop += 8;
+
+    const others = [...list.children].filter((el) => el !== row) as HTMLElement[];
+    const middle = (el: HTMLElement) => {
+      const box = el.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    const below = others.findIndex((el) => e.clientY < middle(el));
+    const to = below < 0 ? others.length : below;
+    const last = others[others.length - 1];
+    const lineY = others[to]?.offsetTop ?? (last ? last.offsetTop + last.offsetHeight : 0);
+    drag.value = { item, to, lineY };
+  };
+  const stop = (e: Event) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", stop);
+    window.removeEventListener("pointercancel", stop);
+    window.removeEventListener("blur", stop);
+    window.removeEventListener("keydown", cancel, true);
+    const dropped = drag.value;
+    drag.value = null;
+    if (!dropped) return;
+    justDragged = true;
+    // The click, if there is one, comes right after this.
+    setTimeout(() => (justDragged = false));
+    if (e.type === "pointerup") moveTo(dropped.item, dropped.to);
+  };
+  const cancel = (e: KeyboardEvent) => {
+    if (e.key !== "Escape" || !drag.value) return;
+    e.stopPropagation();
+    stop(e);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", stop);
+  window.addEventListener("pointercancel", stop);
+  window.addEventListener("blur", stop);
+  window.addEventListener("keydown", cancel, true);
+}
+
+function pick(item: Item) {
+  if (!justDragged) selected.value = item;
+}
+
 /** Runs a shortcut on an item. If that takes it out of the view, the next item is selected. */
 function change(id: number, work: () => Promise<Item>) {
   run(async () => {
     const wasListed = items.value.some((i) => i.id === id);
+    const place = position;
     const item = await work();
     if (selected.value?.id === id) selected.value = item;
     await load();
+    explainStaying(item);
     if (selected.value?.id !== id) return;
-    if (!wasListed || items.value.some((i) => i.id === id)) return;
+    const listed = items.value.some((i) => i.id === id);
+    const crossedOff = listed && view.value === "today" && item.status === "done";
+    if (!wasListed || (listed && !crossedOff)) return;
     // An expanded item stays open rather than turning into the next one.
-    if (!expanded.value) selected.value = items.value[Math.min(position, items.value.length - 1)] ?? null;
-    movedItem.value = item;
+    if (!expanded.value) {
+      const left = openItems.value;
+      selected.value = left[Math.min(place, left.length - 1)] ?? null;
+    }
+    // Crossed off, it's still in sight.
+    if (!crossedOff) movedItem.value = item;
   });
 }
 
@@ -234,6 +342,14 @@ function onKeydown(e: KeyboardEvent) {
   if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     setExpanded(!expanded.value);
+    return;
+  }
+  if (e.altKey && !e.metaKey && !e.ctrlKey && !typing && !expanded.value) {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[e.key];
+    const index = openItems.value.findIndex((i) => i.id === item?.id);
+    if (!by || view.value !== "today" || !item || index < 0) return;
+    e.preventDefault();
+    if (openItems.value[index + by]) moveTo(item, index + by);
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -282,8 +398,16 @@ function showAlarm(itemId: number | null) {
 
 // Coming back to the window the next morning should show the new day.
 let listeners: Promise<UnlistenFn>[] = [];
+let dayTimer = 0;
 onMounted(() => {
   refresh();
+  // So should a window that was left in front overnight.
+  let day = dateIn(0);
+  dayTimer = window.setInterval(() => {
+    if (day === dateIn(0)) return;
+    day = dateIn(0);
+    refresh();
+  }, 30_000);
   window.addEventListener("focus", refresh);
   window.addEventListener("keydown", onKeydown);
   listeners = [
@@ -297,6 +421,7 @@ onMounted(() => {
   ];
 });
 onUnmounted(() => {
+  window.clearInterval(dayTimer);
   window.removeEventListener("focus", refresh);
   window.removeEventListener("keydown", onKeydown);
   for (const listener of listeners) listener.then((stop) => stop());
@@ -338,11 +463,20 @@ onUnmounted(() => {
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <div class="list">
-        <p v-if="loaded && !items.length" class="empty">{{ current.empty }}</p>
+        <p v-if="loaded && !openItems.length" class="empty">{{ current.empty }}</p>
         <section v-for="group in groups" :key="group.label">
           <h2 v-if="group.label">{{ group.label }}</h2>
           <ul>
-            <li v-for="item in group.items" :key="item.id" :class="{ selected: item.id === selected?.id }">
+            <li
+              v-for="item in group.items"
+              :key="item.id"
+              :class="{
+                selected: item.id === selected?.id,
+                'crossed-off': view === 'today' && item.status === 'done',
+                dragging: item.id === drag?.item.id,
+              }"
+              @pointerdown="startDrag($event, item)"
+            >
               <input
                 v-if="item.kind === 'task'"
                 type="checkbox"
@@ -351,18 +485,30 @@ onUnmounted(() => {
                 @change="setDone(item.id, ($event.target as HTMLInputElement).checked)"
               />
               <span v-else class="note-mark" aria-label="Note">–</span>
-              <button type="button" @click="selected = item">
+              <button type="button" @click="pick(item)">
                 <span class="item-title">{{ item.title }}</span>
                 <span v-if="item.waiting" class="meta">
                   Waiting{{ item.waitingOn ? ` on ${item.waitingOn}` : "" }}
                 </span>
-                <span v-if="item.alarmTime" class="meta">Alarm {{ timeLabel(item.alarmTime) }}</span>
-                <span v-if="item.overdue" class="meta overdue">Overdue from {{ dayLabel(item.showOn!) }}</span>
-                <span v-else-if="item.showOn && !['upcoming', 'today'].includes(view) && group.label !== 'Today'" class="meta">
-                  {{ dayLabel(item.showOn) }}
+                <span v-if="item.alarmTime && item.showOn! >= dateIn(0)" class="meta">
+                  Alarm {{ timeLabel(item.alarmTime) }}
                 </span>
+                <span v-if="item.dueOn && item.status === 'open'" class="meta" :class="{ 'past-due': item.pastDue }">
+                  {{ dueLabel(item) }}
+                </span>
+                <template v-if="view === 'today' || (view === 'digest' && isOnToday(item))">
+                  <span v-if="sinceLabel(item)" class="meta">{{ sinceLabel(item) }}</span>
+                </template>
+                <span v-else-if="isOnToday(item)" class="meta">On Today</span>
+                <span v-else-if="item.showOn && view !== 'upcoming'" class="meta">{{ dayLabel(item.showOn) }}</span>
               </button>
             </li>
+            <li
+              v-if="drag && !group.label"
+              class="drop-line"
+              aria-hidden="true"
+              :style="{ top: `${drag.lineY}px` }"
+            />
           </ul>
         </section>
         <button

@@ -15,7 +15,12 @@ export interface Item {
   showOn: string | null;
   /** Local time, HH:MM, on the `showOn` day. */
   alarmTime: string | null;
-  overdue: boolean;
+  /** Local date, YYYY-MM-DD. */
+  dueOn: string | null;
+  /** The day it gets onto Today: `showOn`, or `dueOn` if that's sooner. */
+  listDay: string | null;
+  /** Open, with a due date that has gone by. */
+  pastDue: boolean;
   waiting: boolean;
   waitingOn: string | null;
   later: boolean;
@@ -26,7 +31,7 @@ export interface Item {
 
 export type ItemEdit = Pick<
   Item,
-  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "waiting" | "waitingOn" | "later"
+  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "dueOn" | "waiting" | "waitingOn" | "later"
 >;
 
 export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
@@ -52,6 +57,9 @@ export const api = {
   update: (id: number, edit: ItemEdit) => invoke<Item>("update_item", { id, edit }),
   reschedule: (id: number, change: Reschedule) =>
     invoke<Item>("reschedule_item", { id, change }),
+  /** Puts an item on Today just above another, or at the end. */
+  moveToday: (id: number, before: number | null) =>
+    invoke<void>("move_today_item", { id, before }),
   setDone: (id: number, done: boolean) => invoke<Item>("set_item_done", { id, done }),
   remove: (id: number) => invoke<void>("delete_item", { id }),
 };
@@ -64,11 +72,15 @@ export function dateIn(n: number): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+export const isOnToday = (item: Item) =>
+  item.status === "open" && !!item.listDay && item.listDay <= dateIn(0);
+
 /** The view to find an item in. */
 export function homeView(item: Item): View {
   if (item.status === "done") return "done";
-  if (item.showOn) return item.showOn <= dateIn(0) ? "today" : "upcoming";
+  if (isOnToday(item)) return "today";
   if (item.later) return "later";
+  if (item.listDay) return "upcoming";
   if (item.waiting) return "waiting";
   return item.kind === "note" ? "notes" : "inbox";
 }
@@ -81,6 +93,32 @@ export function timeLabel(time: string): string {
     minute: "2-digit",
   });
 }
+
+/** A day in a sentence: "yesterday", "Monday" within a week either way, or "Dec 12". */
+function dayInText(date: string): string {
+  if (date === dateIn(-1)) return "yesterday";
+  if (date === dateIn(0)) return "today";
+  if (date === dateIn(1)) return "tomorrow";
+  const [year, month, day] = date.split("-").map(Number);
+  const target = new Date(year, month - 1, day);
+  if (date > dateIn(-7) && date < dateIn(7)) {
+    return target.toLocaleDateString(undefined, { weekday: "long" });
+  }
+  return target.toLocaleDateString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: year === new Date().getFullYear() ? undefined : "numeric",
+  });
+}
+
+export const dueLabel = (item: Item) =>
+  `${item.pastDue ? "Was due" : "Due"} ${dayInText(item.dueOn!)}`;
+
+/** How long an unfinished item has been carried over, or nothing if it's new today. */
+export const sinceLabel = (item: Item) =>
+  item.status === "open" && item.showOn && item.showOn < dateIn(0)
+    ? `On your list since ${dayInText(item.showOn)}`
+    : "";
 
 /** "Today", "Tomorrow", or a short date such as "Fri, Jan 2". */
 export function dayLabel(date: string): string {

@@ -1,8 +1,8 @@
 # Progress
 
-**Goal for now:** milestones 6–7, on top of the first usable build that Connor now uses with real notes.
+**Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Milestone 6 hasn't been started and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign step 1 is built and waits for Connor to try it. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -15,15 +15,27 @@
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
 - [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
 - [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] 6. Tags, links, search ← next
+- [ ] Redesign 1. Rolling Today: no overdue, your own order, Crossed off today, optional due dates (tag `redesign-1`). Built, not tried by Connor yet
+- [ ] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons ← next
+- [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture
+- [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
+- [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
+- [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
 ## Notes
 
+- An item is on Today from its `show_on` day or its due date, whichever is sooner (`listDay`). `show_on` is also the day in "On your list since", so `T` on an item that's already there leaves it alone.
+- `position` is Today's order. Every change to items first gives positions to whatever is on Today (`arranged` in `items.rs`), so items that arrive overnight or are added go to the end. Leaving Today clears it. `Option+Up/Down` or dragging moves an item.
+- A due date keeps an item on Today, even with `M` or `L`, and Jot says so. With only a future due date, it's in Upcoming under that day. With Later on as well, it's in Later until then.
+- Anything finished today shows under "Crossed off today", including items that weren't on Today. The counts leave those out.
+- Setting an alarm on a carried-over item puts it on today's date, because alarms ring on the `show_on` day.
+- Before a migration, Jot saves a copy such as `jot-backup-v2.db` next to the database (`db.rs`). If that fails, nothing is migrated.
+- In the plan but not in a build step: `W` taking an item out of Today. It still stays there for now, so fit it into step 2.
 - Typing in a view creates the item there: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type.
 - The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons.
 - With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on. A line above the list says where it went, with a button to follow it. Changing the date, later, waiting or type in the editor instead switches to the item's new view and keeps it open.
-- The digest is its own screen, not a notification (Connor's change from the spec): overdue items, today's items, anything else waiting, and how many Inbox items have no date. It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Cmd+Shift+U` (`Cmd+Option+Shift+U` in dev builds; `DIGEST_KEY` in `src-tauri/src/capture.rs`) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
+- The digest is its own screen, not a notification (Connor's change from the spec): missed due dates, the rest of today, anything else waiting, and how many Inbox items have no date. It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Cmd+Shift+U` (`Cmd+Option+Shift+U` in dev builds; `DIGEST_KEY` in `src-tauri/src/capture.rs`) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
 - Only alarms send notifications. macOS hides those while Jot is in front, so Jot also shows the alarm above the list.
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
 - Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
@@ -42,7 +54,7 @@
 - A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
 - Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link reaching the browser, and opening Jot from Applications.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
-- The `items` table has every field in the spec except tags. Those get their own migration in milestone 6, as do item links and full-text search.
+- The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
 - The version is only in `package.json`. `tauri.conf.json` points to it, and the one in `Cargo.toml` isn't used.
 - Releases are ad-hoc signed and not notarized (Connor chose not to pay for an Apple Developer account), so macOS blocks the first launch. [DOWNLOAD.md](DOWNLOAD.md) has the steps for people installing it.

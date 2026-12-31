@@ -48,6 +48,11 @@ fn reschedule_item(app: AppHandle, db: State<'_, Db>, id: i64, change: Reschedul
 }
 
 #[tauri::command]
+fn move_today_item(db: State<'_, Db>, id: i64, before: Option<i64>) -> Result<()> {
+    items::move_today(&*lock(&db)?, id, before)
+}
+
+#[tauri::command]
 fn set_item_done(app: AppHandle, db: State<'_, Db>, id: i64, done: bool) -> Result<Item> {
     let item = items::set_done(&*lock(&db)?, id, done)?;
     tray::refresh(&app);
@@ -116,6 +121,7 @@ pub fn run() {
             create_item,
             update_item,
             reschedule_item,
+            move_today_item,
             set_item_done,
             delete_item,
             capture_item,

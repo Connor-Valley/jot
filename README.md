@@ -22,8 +22,9 @@ A small, fast notes and to-do app for macOS.
 ## Features
 
 - **Quick capture:** press `Cmd+Shift+J` in almost any app, type, and press Enter. You're back to what you were doing.
-- **Things come back on their day:** give an item a date and it stays out of the way until then. Unfinished items stay in Today until you deal with them.
-- **Morning digest:** at 9:00, Jot opens a summary of what's overdue, what's for today and what you're waiting on.
+- **Things come back on their day:** give an item a date and it stays out of the way until then.
+- **A Today list that rolls:** whatever you don't finish is there tomorrow, in the order you put it. Add a due date only when something really has one.
+- **Morning digest:** at 9:00, Jot opens a summary of any missed due dates, what's for today and what you're waiting on.
 - **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
 - **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted. Click a link to open it, or paste one over selected text to turn that text into the link.
 - **Optional alarms:** for the few things that need an exact time.
@@ -71,6 +72,7 @@ In the main window, with an item selected:
 | Keys | What it does |
 |---|---|
 | `Up` / `Down` | Move through the list |
+| `Option+Up` / `Option+Down` | Reorder Today (or drag) |
 | `T` / `M` | Move to today / tomorrow |
 | `D` | Pick a date |
 | `W` | Mark as waiting, or stop waiting |
@@ -91,7 +93,8 @@ Everything is in one SQLite database on your Mac, at `~/Library/Application Supp
 
 ## What's next
 
-- Tags, links between items, and search
+- Your own lists, pull request tracking, and separate work and personal profiles
+- Links between items, and search
 - A settings screen, launch at login, and export
 
 ## Build from source

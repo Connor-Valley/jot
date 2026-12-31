@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 
 /// Today's local calendar date, as stored in `show_on`.
 const TODAY: &str = "date('now', 'localtime')";
+/// The day an item gets onto Today: its `show_on` day, or its due date if that's sooner.
+const LIST_DAY: &str = "min(ifnull(show_on, due_on), ifnull(due_on, show_on))";
 const NOW: &str = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -17,7 +19,11 @@ pub struct Item {
     status: String,
     show_on: Option<String>,
     alarm_time: Option<String>,
-    overdue: bool,
+    due_on: Option<String>,
+    /// The day it gets onto Today, from `show_on` and `due_on`.
+    list_day: Option<String>,
+    /// Open, with a due date that has gone by.
+    past_due: bool,
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
@@ -35,6 +41,7 @@ pub struct ItemEdit {
     kind: String,
     show_on: Option<String>,
     alarm_time: Option<String>,
+    due_on: Option<String>,
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
@@ -92,35 +99,50 @@ pub struct ViewCounts {
     done: i64,
 }
 
+/// Open items that belong on Today. Unfinished ones stay until they're handled.
+fn on_today() -> String {
+    format!("(status = 'open' AND ifnull({LIST_DAY} <= {TODAY}, 0))")
+}
+
+/// The order of Today. Items that got there by themselves overnight have no
+/// position yet, and come last.
+fn today_order() -> String {
+    format!("position IS NULL, position, {LIST_DAY} NULLS LAST, id")
+}
+
 impl View {
+    /// What the view counts. Today also lists what was finished today.
     fn filter(self) -> String {
+        let on_today = on_today();
         match self {
-            View::Digest => {
-                format!("status = 'open' AND (ifnull(show_on <= {TODAY}, 0) OR waiting)")
-            }
+            View::Digest => format!("{on_today} OR (status = 'open' AND waiting)"),
             // Notes can't be completed, so they'd never leave the inbox.
-            View::Inbox => "status = 'open' AND kind = 'task' AND show_on IS NULL \
+            View::Inbox => format!(
+                "status = 'open' AND kind = 'task' AND {LIST_DAY} IS NULL \
                  AND NOT waiting AND NOT later"
-                .into(),
-            View::Today => format!("status = 'open' AND show_on <= {TODAY}"),
-            View::Upcoming => format!("status = 'open' AND show_on > {TODAY}"),
+            ),
+            View::Today => on_today,
+            View::Upcoming => format!("status = 'open' AND {LIST_DAY} > {TODAY} AND NOT later"),
             View::Waiting => "status = 'open' AND waiting".into(),
-            View::Later => "status = 'open' AND later".into(),
+            // A due date brings an item back even if it was put off.
+            View::Later => format!("status = 'open' AND later AND NOT {on_today}"),
             View::Notes => "kind = 'note'".into(),
             View::Done => "status = 'done'".into(),
         }
     }
 
-    fn order(self) -> &'static str {
+    fn order(self) -> String {
         match self {
-            // Overdue, then today, then whatever else is waiting.
-            View::Digest => {
-                "CASE WHEN overdue THEN 0 WHEN show_on <= date('now', 'localtime') THEN 1 ELSE 2 END,
-                 ifnull(show_on, '9999'), id"
-            }
-            View::Today | View::Upcoming => "show_on, id",
-            View::Done => "completed_at DESC, id DESC",
-            _ => "id DESC",
+            // Missed due dates, then the rest of today, then whatever else is waiting.
+            View::Digest => format!(
+                "CASE WHEN past_due THEN 0 WHEN {} THEN 1 ELSE 2 END, {}",
+                on_today(),
+                today_order()
+            ),
+            View::Today => format!("status = 'done', completed_at DESC, {}", today_order()),
+            View::Upcoming => format!("{LIST_DAY}, id"),
+            View::Done => "completed_at DESC, id DESC".into(),
+            _ => "id DESC".into(),
         }
     }
 }
@@ -134,9 +156,9 @@ fn err(e: rusqlite::Error) -> String {
 
 fn select() -> String {
     format!(
-        "SELECT id, title, notes, kind, status, show_on, alarm_time, waiting, waiting_on, later,
-                created_at, updated_at, completed_at,
-                status = 'open' AND ifnull(show_on < {TODAY}, 0) AS overdue
+        "SELECT id, title, notes, kind, status, show_on, alarm_time, due_on, waiting, waiting_on,
+                later, created_at, updated_at, completed_at, {LIST_DAY} AS list_day,
+                status = 'open' AND ifnull(due_on < {TODAY}, 0) AS past_due
          FROM items"
     )
 }
@@ -150,7 +172,9 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         status: row.get("status")?,
         show_on: row.get("show_on")?,
         alarm_time: row.get("alarm_time")?,
-        overdue: row.get("overdue")?,
+        due_on: row.get("due_on")?,
+        list_day: row.get("list_day")?,
+        past_due: row.get("past_due")?,
         waiting: row.get("waiting")?,
         waiting_on: row.get("waiting_on")?,
         later: row.get("later")?,
@@ -172,13 +196,99 @@ fn clean_title(title: &str) -> Result<&str> {
     }
 }
 
+/// An optional date from the editor, where an empty field means none.
+fn clean_date(conn: &Connection, date: Option<String>) -> Result<Option<String>> {
+    let Some(date) = date.filter(|d| !d.is_empty()) else {
+        return Ok(None);
+    };
+    let valid: bool = conn
+        .query_row("SELECT ifnull(date(?1) = ?1, 0)", [&date], |row| row.get(0))
+        .map_err(err)?;
+    if valid {
+        Ok(Some(date))
+    } else {
+        Err(format!("{date} isn't a valid date."))
+    }
+}
+
+/// Gives every item on Today a fixed position, with new arrivals at the end.
+/// Open items that left lose theirs. Finished ones keep it, for reopening.
+fn settle(conn: &Connection) -> Result<()> {
+    let on_today = on_today();
+    conn.execute(
+        &format!(
+            "UPDATE items SET position = NULL
+             WHERE position IS NOT NULL AND status = 'open' AND NOT {on_today}"
+        ),
+        [],
+    )
+    .map_err(err)?;
+    conn.execute(
+        &format!(
+            "WITH arrived AS (
+                 SELECT id AS arrived_id,
+                        (SELECT ifnull(max(position), 0) FROM items)
+                            + row_number() OVER (ORDER BY {LIST_DAY}, id) AS place
+                 FROM items WHERE {on_today} AND position IS NULL
+             )
+             UPDATE items SET position = place FROM arrived WHERE id = arrived_id"
+        ),
+        [],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Makes a change without disturbing the order of Today. It all happens, or none of it.
+fn arranged<T>(conn: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    settle(conn)?;
+    let result = work()?;
+    settle(conn)?;
+    tx.commit().map_err(err)?;
+    Ok(result)
+}
+
+/// Moves an item on Today to just above another, or to the end.
+pub fn move_today(conn: &Connection, id: i64, before: Option<i64>) -> Result<()> {
+    arranged(conn, || {
+        let sql = format!(
+            "SELECT id FROM items WHERE {} ORDER BY {}",
+            on_today(),
+            today_order()
+        );
+        let mut ids: Vec<i64> = conn
+            .prepare(&sql)
+            .and_then(|mut stmt| stmt.query_map([], |row| row.get(0))?.collect())
+            .map_err(err)?;
+        let Some(from) = ids.iter().position(|&i| i == id) else {
+            return Err("That item isn't on Today anymore.".into());
+        };
+        if before == Some(id) {
+            return Ok(());
+        }
+        ids.remove(from);
+        let to = ids.iter().position(|&i| Some(i) == before);
+        ids.insert(to.unwrap_or(ids.len()), id);
+        for (place, id) in (1i64..).zip(ids) {
+            conn.execute(
+                "UPDATE items SET position = ?2 WHERE id = ?1",
+                params![id, place],
+            )
+            .map_err(err)?;
+        }
+        Ok(())
+    })
+}
+
 pub fn list(conn: &Connection, view: View) -> Result<Vec<Item>> {
-    let sql = format!(
-        "{} WHERE {} ORDER BY {}",
-        select(),
-        view.filter(),
-        view.order()
-    );
+    let mut filter = view.filter();
+    if view == View::Today {
+        filter += &format!(
+            " OR (status = 'done' AND ifnull(date(completed_at, 'localtime') = {TODAY}, 0))"
+        );
+    }
+    let sql = format!("{} WHERE {filter} ORDER BY {}", select(), view.order());
     let mut stmt = conn.prepare(&sql).map_err(err)?;
     stmt.query_map([], from_row)
         .and_then(|rows| rows.collect())
@@ -210,49 +320,46 @@ pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
         View::Upcoming => Some(Day::Tomorrow),
         _ => None,
     };
-    // date() with a NULL modifier is NULL, which is what an undated item needs.
-    conn.execute(
-        "INSERT INTO items (title, kind, show_on, waiting, later)
+    arranged(conn, || {
+        // date() with a NULL modifier is NULL, which is what an undated item needs.
+        conn.execute(
+            "INSERT INTO items (title, kind, show_on, waiting, later)
          VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5)",
-        params![
-            title,
-            kind,
-            day.map(Day::offset),
-            view == View::Waiting,
-            view == View::Later
-        ],
-    )
-    .map_err(err)?;
-    get(conn, conn.last_insert_rowid())
+            params![
+                title,
+                kind,
+                day.map(Day::offset),
+                view == View::Waiting,
+                view == View::Later
+            ],
+        )
+        .map_err(err)?;
+        get(conn, conn.last_insert_rowid())
+    })
 }
 
 /// Creates a task from quick capture. Without a day it lands in the inbox.
 pub fn capture(conn: &Connection, title: &str, notes: &str, day: Option<Day>) -> Result<Item> {
     let title = clean_title(title)?;
     let notes = if notes.trim().is_empty() { "" } else { notes };
-    conn.execute(
-        "INSERT INTO items (title, notes, show_on)
+    arranged(conn, || {
+        conn.execute(
+            "INSERT INTO items (title, notes, show_on)
          VALUES (?1, ?2, date('now', 'localtime', ?3))",
-        params![title, notes, day.map(Day::offset)],
-    )
-    .map_err(err)?;
-    get(conn, conn.last_insert_rowid())
+            params![title, notes, day.map(Day::offset)],
+        )
+        .map_err(err)?;
+        get(conn, conn.last_insert_rowid())
+    })
 }
 
 pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
     let title = clean_title(&edit.title)?;
     let old = get(conn, id)?;
 
-    let mut show_on = edit.show_on.filter(|d| !d.is_empty());
+    let mut show_on = clean_date(conn, edit.show_on)?;
+    let due_on = clean_date(conn, edit.due_on)?;
     let mut later = edit.later;
-    if let Some(date) = &show_on {
-        let valid: bool = conn
-            .query_row("SELECT ifnull(date(?1) = ?1, 0)", [date], |row| row.get(0))
-            .map_err(err)?;
-        if !valid {
-            return Err(format!("{date} isn't a valid date."));
-        }
-    }
     // An item is either scheduled or put off, so the newer choice wins.
     if later && !old.later {
         show_on = None;
@@ -279,62 +386,74 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
 
     // Notes have no done state.
     let reopen = edit.kind == "note";
-    conn.execute(
-        &format!(
-            "UPDATE items SET title = ?2, notes = ?3, kind = ?4, show_on = ?5, waiting = ?6,
-                    waiting_on = ?7, later = ?8, alarm_time = ?10,
+    arranged(conn, || {
+        conn.execute(
+            &format!(
+                "UPDATE items SET title = ?2, notes = ?3, kind = ?4, show_on = ?5, waiting = ?6,
+                    waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11,
                     status = CASE WHEN ?9 THEN 'open' ELSE status END,
                     completed_at = CASE WHEN ?9 THEN NULL ELSE completed_at END,
                     updated_at = {NOW}
              WHERE id = ?1"
-        ),
-        params![
-            id,
-            title,
-            edit.notes,
-            edit.kind,
-            show_on,
-            edit.waiting,
-            edit.waiting_on.filter(|w| !w.trim().is_empty()),
-            later,
-            reopen,
-            alarm_time
-        ],
-    )
-    .map_err(err)?;
-    get(conn, id)
+            ),
+            params![
+                id,
+                title,
+                edit.notes,
+                edit.kind,
+                show_on,
+                edit.waiting,
+                edit.waiting_on.filter(|w| !w.trim().is_empty()),
+                later,
+                reopen,
+                alarm_time,
+                due_on
+            ],
+        )
+        .map_err(err)?;
+        get(conn, id)
+    })
 }
 
 pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item> {
     let set = match change {
-        Reschedule::Today => format!("show_on = {TODAY}, later = 0"),
+        // One that's already there keeps the day it was put on the list.
+        Reschedule::Today => format!("show_on = min(ifnull(show_on, {TODAY}), {TODAY}), later = 0"),
         Reschedule::Tomorrow => "show_on = date('now', 'localtime', '+1 day'), later = 0".into(),
         Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = 1".into(),
         Reschedule::ToggleWaiting => "waiting = NOT waiting".into(),
     };
-    conn.execute(
-        &format!("UPDATE items SET {set}, updated_at = {NOW} WHERE id = ?1"),
-        [id],
-    )
-    .map_err(err)?;
-    get(conn, id)
+    arranged(conn, || {
+        conn.execute(
+            &format!("UPDATE items SET {set}, updated_at = {NOW} WHERE id = ?1"),
+            [id],
+        )
+        .map_err(err)?;
+        get(conn, id)
+    })
 }
 
 pub fn set_done(conn: &Connection, id: i64, done: bool) -> Result<Item> {
     if get(conn, id)?.kind == "note" {
         return Err("Notes can't be completed.".into());
     }
-    conn.execute(
-        &format!(
-            "UPDATE items SET status = CASE WHEN ?2 THEN 'done' ELSE 'open' END,
+    arranged(conn, || {
+        // One finished on an earlier day starts over on Today's list when reopened.
+        conn.execute(
+            &format!(
+                "UPDATE items SET show_on = CASE
+                        WHEN NOT ?2 AND date(completed_at, 'localtime') < {TODAY}
+                        AND show_on < {TODAY} THEN {TODAY} ELSE show_on END,
+                    status = CASE WHEN ?2 THEN 'done' ELSE 'open' END,
                     completed_at = CASE WHEN ?2 THEN {NOW} END,
                     updated_at = {NOW}
              WHERE id = ?1"
-        ),
-        params![id, done],
-    )
-    .map_err(err)?;
-    get(conn, id)
+            ),
+            params![id, done],
+        )
+        .map_err(err)?;
+        get(conn, id)
+    })
 }
 
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
@@ -366,6 +485,7 @@ mod tests {
             kind: item.kind.clone(),
             show_on: item.show_on.clone(),
             alarm_time: item.alarm_time.clone(),
+            due_on: item.due_on.clone(),
             waiting: item.waiting,
             waiting_on: item.waiting_on.clone(),
             later: item.later,
@@ -438,53 +558,170 @@ mod tests {
         assert!(capture(&conn, " ", "notes only", None).is_err());
     }
 
-    #[test]
-    fn overdue_items_stay_in_today_first() {
-        let conn = db();
-        create(&conn, "today", View::Today).unwrap();
-        let late = create(&conn, "late", View::Inbox).unwrap();
-        let late = update(
-            &conn,
-            late.id,
-            ItemEdit {
-                show_on: Some(day(&conn, "-3 days")),
-                ..edit(&late)
-            },
+    /// An item on Today since `show_on` days from now, due `due_on` days from now.
+    fn dated(conn: &Connection, title: &str, show_on: Option<&str>, due_on: Option<&str>) -> Item {
+        let item = create(conn, title, View::Inbox).unwrap();
+        let edit = ItemEdit {
+            show_on: show_on.map(|d| day(conn, d)),
+            due_on: due_on.map(|d| day(conn, d)),
+            ..edit(&item)
+        };
+        update(conn, item.id, edit).unwrap()
+    }
+
+    /// Makes it tomorrow, by moving everything else back a day.
+    fn sleep(conn: &Connection) {
+        conn.execute_batch(
+            "UPDATE items SET show_on = date(show_on, '-1 day'), due_on = date(due_on, '-1 day'),
+                 completed_at = strftime('%Y-%m-%dT%H:%M:%fZ', completed_at, '-1 day')",
         )
         .unwrap();
-        assert!(late.overdue);
-        assert_eq!(titles(&conn, View::Today), ["late", "today"]);
-        assert!(!set_done(&conn, late.id, true).unwrap().overdue);
     }
 
     #[test]
-    fn digest_lists_overdue_then_today_then_waiting() {
+    fn unfinished_items_carry_over_in_order() {
         let conn = db();
-        let add = |title: &str, show_on: Option<String>, waiting: bool| {
-            let item = create(&conn, title, View::Inbox).unwrap();
-            let edit = ItemEdit {
-                show_on,
-                waiting,
-                ..edit(&item)
-            };
-            update(&conn, item.id, edit).unwrap()
-        };
-        add("waiting", None, true);
-        add("waiting later", Some(day(&conn, "+3 days")), true);
-        add("today and waiting", Some(day(&conn, "+0 days")), true);
-        add("today", Some(day(&conn, "+0 days")), false);
-        add("overdue", Some(day(&conn, "-1 day")), false);
-        add("inbox", None, false);
-        add("upcoming", Some(day(&conn, "+1 day")), false);
-        let done = add("done", None, true);
+        dated(&conn, "tomorrow", Some("+1 day"), None);
+        let a = create(&conn, "a", View::Today).unwrap();
+        let b = create(&conn, "b", View::Today).unwrap();
+        create(&conn, "c", View::Today).unwrap();
+        move_today(&conn, b.id, Some(a.id)).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["b", "a", "c"]);
+
+        sleep(&conn);
+        // What was planned for the new day comes after what's left, before anything added.
+        assert_eq!(titles(&conn, View::Today), ["b", "a", "c", "tomorrow"]);
+        create(&conn, "new", View::Today).unwrap();
+        let today = ["b", "a", "c", "tomorrow", "new"];
+        assert_eq!(titles(&conn, View::Today), today);
+        assert!(
+            list(&conn, View::Today)
+                .unwrap()
+                .iter()
+                .all(|i| !i.past_due)
+        );
+        assert_eq!(counts(&conn).unwrap().today, 5);
+
+        sleep(&conn);
+        assert_eq!(titles(&conn, View::Today), today);
+    }
+
+    #[test]
+    fn items_from_before_positions_keep_their_order() {
+        let conn = db();
+        conn.execute_batch(
+            "INSERT INTO items (title, show_on) VALUES
+                 ('today', date('now', 'localtime')), ('old', '2020-01-02'), ('older', '2020-01-01')",
+        )
+        .unwrap();
+        assert_eq!(titles(&conn, View::Today), ["older", "old", "today"]);
+        create(&conn, "new", View::Today).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["older", "old", "today", "new"]);
+    }
+
+    #[test]
+    fn reordering_today() {
+        let conn = db();
+        let id = |title| create(&conn, title, View::Today).unwrap().id;
+        let (a, b, c) = (id("a"), id("b"), id("c"));
+        move_today(&conn, a, None).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["b", "c", "a"]);
+        move_today(&conn, a, Some(c)).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["b", "a", "c"]);
+        move_today(&conn, a, Some(a)).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["b", "a", "c"]);
+
+        // Editing and finishing by mistake don't move anything.
+        let item = get(&conn, b).unwrap();
+        update(&conn, b, edit(&item)).unwrap();
+        reschedule(&conn, b, Reschedule::Today).unwrap();
+        set_done(&conn, b, true).unwrap();
+        set_done(&conn, b, false).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["b", "a", "c"]);
+
+        // Leaving and coming back does.
+        reschedule(&conn, b, Reschedule::Tomorrow).unwrap();
+        assert!(move_today(&conn, b, None).is_err());
+        reschedule(&conn, b, Reschedule::Today).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["a", "c", "b"]);
+    }
+
+    #[test]
+    fn finished_items_stay_crossed_off_until_the_next_day() {
+        let conn = db();
+        let a = create(&conn, "a", View::Today).unwrap();
+        create(&conn, "b", View::Today).unwrap();
+        let inbox = create(&conn, "inbox", View::Inbox).unwrap();
+        set_done(&conn, a.id, true).unwrap();
+        set_done(&conn, inbox.id, true).unwrap();
+        let today = titles(&conn, View::Today);
+        assert_eq!(today[0], "b");
+        assert_eq!(today.len(), 3);
+        assert_eq!(counts(&conn).unwrap().today, 1);
+        assert_eq!(titles(&conn, View::Digest), ["b"]);
+
+        sleep(&conn);
+        assert_eq!(titles(&conn, View::Today), ["b"]);
+        assert_eq!(counts(&conn).unwrap().done, 2);
+        // Reopened, it's on the list from today, not from when it was first added.
+        let a = set_done(&conn, a.id, false).unwrap();
+        assert_eq!(a.show_on, Some(day(&conn, "+0 days")));
+    }
+
+    #[test]
+    fn putting_an_item_on_today_again_keeps_its_day() {
+        let conn = db();
+        let old = dated(&conn, "old", Some("-3 days"), None);
+        let old = reschedule(&conn, old.id, Reschedule::Today).unwrap();
+        assert_eq!(old.show_on, Some(day(&conn, "-3 days")));
+    }
+
+    #[test]
+    fn a_due_date_brings_an_item_to_today() {
+        let conn = db();
+        let missed = dated(&conn, "missed", None, Some("-1 day"));
+        let due = dated(&conn, "due", Some("+4 days"), Some("+0 days"));
+        dated(&conn, "carried", Some("-2 days"), Some("+2 days"));
+        let friday = dated(&conn, "due later", None, Some("+2 days"));
+        assert!(missed.past_due && !due.past_due);
+        assert_eq!(titles(&conn, View::Today), ["missed", "due", "carried"]);
+        assert_eq!(titles(&conn, View::Upcoming), ["due later"]);
+        assert!(titles(&conn, View::Inbox).is_empty());
+        assert_eq!(friday.list_day, Some(day(&conn, "+2 days")));
+        assert!(!set_done(&conn, missed.id, true).unwrap().past_due);
+
+        // Putting it off works until the due date, which stays.
+        reschedule(&conn, friday.id, Reschedule::Later).unwrap();
+        assert_eq!(titles(&conn, View::Later), ["due later"]);
+        assert!(titles(&conn, View::Upcoming).is_empty());
+        sleep(&conn);
+        sleep(&conn);
+        assert!(titles(&conn, View::Later).is_empty());
+        assert!(titles(&conn, View::Today).contains(&"due later".into()));
+    }
+
+    #[test]
+    fn digest_lists_missed_due_dates_then_today_then_waiting() {
+        let conn = db();
+        let wait = |item: Item| reschedule(&conn, item.id, Reschedule::ToggleWaiting).unwrap();
+        wait(dated(&conn, "waiting", None, None));
+        wait(dated(&conn, "waiting later", Some("+3 days"), None));
+        wait(dated(&conn, "today and waiting", Some("+0 days"), None));
+        dated(&conn, "today", Some("+0 days"), None);
+        dated(&conn, "carried over", Some("-1 day"), None);
+        dated(&conn, "missed", Some("+0 days"), Some("-1 day"));
+        dated(&conn, "inbox", None, None);
+        dated(&conn, "upcoming", Some("+1 day"), None);
+        let done = wait(dated(&conn, "done", None, None));
         set_done(&conn, done.id, true).unwrap();
 
         assert_eq!(
             titles(&conn, View::Digest),
             [
-                "overdue",
+                "missed",
                 "today and waiting",
                 "today",
+                "carried over",
                 "waiting later",
                 "waiting"
             ]
@@ -498,7 +735,7 @@ mod tests {
         let done = set_done(&conn, item.id, true).unwrap();
         assert!(done.completed_at.is_some());
         assert_eq!(titles(&conn, View::Done), ["task"]);
-        assert!(titles(&conn, View::Today).is_empty());
+        assert_eq!(counts(&conn).unwrap().today, 0);
 
         assert!(
             set_done(&conn, item.id, false)
@@ -607,6 +844,11 @@ mod tests {
         for date in ["tomorrow", "2026-02-31", "2026-1-5"] {
             let bad = ItemEdit {
                 show_on: Some(date.into()),
+                ..edit(&item)
+            };
+            assert!(update(&conn, item.id, bad).is_err(), "{date}");
+            let bad = ItemEdit {
+                due_on: Some(date.into()),
                 ..edit(&item)
             };
             assert!(update(&conn, item.id, bad).is_err(), "{date}");
