@@ -2,7 +2,7 @@
 
 **Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 and 2 and the new look are done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 and 2 and the new look are done and approved too. Step 3 is built and waits for Connor to try it; it isn't pushed. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -18,7 +18,7 @@
 - [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture ← next
+- [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture, draggable dividers, the window reopens where it was (tag `redesign-3`) ← built, to be tried
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
 - [ ] 6. Links between items, search (tags dropped for now)
@@ -28,20 +28,28 @@
 
 - An item is on Today from its `show_on` day or its due date, whichever is sooner (`listDay`). `show_on` is also the day in "On your list since", so `T` on an item that's already there leaves it alone.
 - `position` is Today's order. Every change to items first gives positions to whatever is on Today (`arranged` in `items.rs`), so items that arrive overnight or are added go to the end. Leaving Today clears it. `Option+Up/Down` or dragging moves an item.
-- A due date keeps an item on Today, even with `M` or `L`, and Jot says so. With only a future due date, it's in Upcoming under that day. With Later on as well, it's in Later until then.
+- A due date keeps an item on Today, even with `M` or `L`, and Jot says so. With a future due date, it's in Later under that day.
 - Anything finished today shows under "Completed today", including items that weren't on Today. The counts leave those out.
 - Setting an alarm on a carried-over item puts it on today's date, because alarms ring on the `show_on` day.
 - Before a migration, Jot saves a copy such as `jot-backup-v2.db` next to the database (`db.rs`). If that fails, nothing is migrated.
 - Marking an item as waiting clears a `show_on` of today or earlier, and its alarm, so it leaves Today. A later day stays and brings it back, and `T` puts a waiting item on Today. A due date that has come keeps it there, and Jot says so. Items already waiting on Today before this change stay until they're moved.
-- New (`Cmd+N`) opens a blank item for the view: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type. From Done it goes to Inbox, and from the digest to Today.
-- With nothing selected, the right side is a blank item for the view, the same page New opens. It doesn't take the keyboard, and clicking into it starts the item. On the digest it adds to Today without leaving the digest. Done shows a message instead.
+- New (`Cmd+N`) opens a blank item for the view: Today dates it today, Later, Waiting and Notes set their own flag or type, and a list puts it in that list. From Done it goes to Inbox, from the digest to Today, and from Settings to the view that was open before.
+- With nothing selected, the right side is a blank item for the view, the same page New opens. It doesn't take the keyboard, and clicking into it starts the item. On the digest it adds to Today without leaving the digest. Done and Settings show a message instead.
 - A blank item is only in the editor (id 0 in `App.vue`) until it has a title or notes. From then on it saves as you type. Erasing all of it removes it again, and `Escape` drops a blank one. Notes without a title get the title "New item".
 - `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
 - Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
-- An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The mockup's list button, profile name and In review are left out until those features exist.
+- An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The list button puts it in a list or makes a new one. The mockup's profile name and In review are left out until those features exist.
+- An item is in one list at most (`list_id`). It stays out of Inbox but can be on Today, in Later (with a date) or in Waiting at the same time, with its list's name on it. A list replaces the `later` flag, so `L` on a list item means "Back to list".
+- Deleting a list keeps its items (`ON DELETE SET NULL`), so ones without a date go back to Inbox.
+- The sidebar comes from the `sidebar` command (`sidebar.rs`): Inbox and Today, which never change, then `sidebar_views`, then `lists`. Views and lists are ordered separately, because the Cat look has lists under their own heading. Notes has no choice stored at first (`shown` is empty), so it appears once there's a note.
+- A hidden view or list still works. It's in the sidebar while it's open, such as after "Show" on a moved item. Hidden lists aren't offered in the item's list menu or in quick capture.
+- Settings (`Cmd+,` or the icon next to the app's name) opens in place of the list. It has only the sidebar for now; extras come with step 4.
+- The digest isn't in the sidebar. It opens at 9:00, with `Cmd+Shift+U` and from the menu bar icon.
+- The dividers' limits and usual widths are at the top of `src/columns.ts`. The sidebar is kept in points and the open item as a share of the rest, in the webview's `localStorage`. Double-clicking a divider resets it, and the arrow keys move a focused one.
+- `frame.rs` saves the main window's place and size to a small `window` file (`window-dev` in dev builds) next to the database when the window loses focus or closes, and when Jot quits. A window that would be off every screen opens centered on the first one. It isn't saved in full screen. The window starts hidden (`visible: false`) so it doesn't jump.
 - `PopMenu.vue` is the menu for the bar and quick capture. It handles the arrows, `Tab` and `Escape` itself; other shortcut keys still work while it's open.
 - The main window has no title bar (`titleBarStyle: Overlay`). The sidebar, the heading and a strip along the top move it (`data-tauri-drag-region`).
-- The quick capture window is bigger than its box, to fit the ears and a shadow drawn in CSS. Its starting size is in both `capture.rs` and `Capture.vue`, and it grows for notes and the menu.
+- The quick capture window is bigger than its box, to fit the ears and a shadow drawn in CSS. Its starting size is in both `capture.rs` and `Capture.vue`, and it grows for notes and the menu, which gets longer with more lists.
 - With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `X` not planned, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on. A line above the list says where it went, with a button to follow it. Changing the date, later, waiting or type in the editor instead switches to the item's new view and keeps it open.
 - The digest is its own screen, not a notification (Connor's change from the spec): missed due dates, the rest of today, anything else waiting, and how many Inbox items have no date. It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Cmd+Shift+U` (`Cmd+Option+Shift+U` in dev builds; `DIGEST_KEY` in `src-tauri/src/capture.rs`) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
 - Only alarms send notifications. macOS hides those while Jot is in front, so Jot also shows the alarm above the list.
@@ -56,11 +64,11 @@
 - `Cmd+Shift+F` or the Expand button makes the open item fill Jot's window (not macOS full screen). `Escape` leaves the text first, then goes back. While expanded, moving or completing the item keeps it open, and the arrows don't change items.
 - Indented lines, `---` under a line, and HTML are left as plain text on purpose, so quick notes don't turn into code or headings.
 - Quick capture's notes use the same editor. `Enter` saves there, so `Shift+Enter` does what `Enter` does in the main window, such as continuing a list.
-- Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
+- Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow and `Cmd+4` to `Cmd+9` your lists, `Escape` discards, and the hotkey puts it away but keeps the draft.
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
 - A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
-- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link reaching the browser, and opening Jot from Applications.
+- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link reaching the browser, opening Jot from Applications, and the window reopening after `Cmd+Q` or on a second screen.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
