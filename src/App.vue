@@ -35,7 +35,7 @@ const loaded = ref(false);
 const expanded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
 
-/** The latest item from the New button. Its id is 0 until there's text to save. */
+/** The latest new item. Its id is 0 until there's text to save. */
 interface NewItem {
   id: number;
   key: string;
@@ -44,10 +44,34 @@ interface NewItem {
 const newItem = ref<NewItem>({ id: 0, key: "new-0", view: "today" });
 /** Whether the open item is blank, so it's only in the editor so far. */
 const isBlank = computed(() => selected.value?.id === 0);
+/** The page for a new item, on the right whenever nothing is selected. */
+const blankPage = ref<Item>(blankItem("today"));
+/** Finished items aren't added by hand, so Done has no page for a new one. */
+const shown = computed(() => selected.value ?? (view.value === "done" ? null : blankPage.value));
 /** Stays the same when a new item gets its id, so typing isn't interrupted. */
 const detailKey = computed(() =>
-  selected.value?.id === newItem.value.id ? newItem.value.key : selected.value?.id,
+  shown.value?.id === newItem.value.id ? newItem.value.key : shown.value?.id,
 );
+
+let newItems = 0;
+function resetBlankPage() {
+  // Nothing is added to Done, and the digest is mostly about today.
+  const target = view.value === "done" ? "inbox" : view.value === "digest" ? "today" : view.value;
+  newItem.value = { id: 0, key: `new-${++newItems}`, view: target };
+  blankPage.value = blankItem(target);
+}
+watch(
+  [view, selected],
+  () => {
+    if (!selected.value) resetBlankPage();
+  },
+  { flush: "sync", immediate: true },
+);
+
+/** Clicking into the blank page starts a new item, the same as the New button. */
+function startBlank() {
+  if (!selected.value && shown.value) selected.value = shown.value;
+}
 
 /** The dev version looks the same otherwise, but has its own notes. */
 const appName = import.meta.env.DEV ? "Jot (dev)" : "Jot";
@@ -146,15 +170,13 @@ async function follow(item: Item) {
   await select(items.value.find((i) => i.id === item.id));
 }
 
-let newItems = 0;
 async function addNew() {
   if (!isBlank.value) {
-    // Nothing is added to Done, and the digest is mostly about today.
-    const target = view.value === "done" ? "inbox" : view.value === "digest" ? "today" : view.value;
-    show(target);
     movedItem.value = null;
-    newItem.value = { id: 0, key: `new-${++newItems}`, view: target };
-    selected.value = blankItem(target);
+    selected.value = null;
+    resetBlankPage();
+    show(newItem.value.view);
+    selected.value = blankPage.value;
     await nextTick();
     document.querySelector("li.selected")?.scrollIntoView({ block: "nearest" });
   }
@@ -474,6 +496,7 @@ onMounted(() => {
   dayTimer = window.setInterval(() => {
     if (day === dateIn(0)) return;
     day = dateIn(0);
+    if (!selected.value) resetBlankPage();
     refresh();
   }, 30_000);
   window.addEventListener("focus", refresh);
@@ -599,14 +622,15 @@ onUnmounted(() => {
     </main>
 
     <ItemDetail
-      v-if="selected"
+      v-if="shown"
       ref="detail"
       :key="detailKey"
-      :item="selected"
+      :item="shown"
       :expanded="expanded"
-      @save="(edit, moved) => save(selected!.id, edit, moved)"
-      @close="(closedAs) => close(selected!.id, closedAs)"
-      @remove="remove(selected!.id)"
+      @focusin="startBlank"
+      @save="(edit, moved) => save(shown!.id, edit, moved)"
+      @close="(closedAs) => close(shown!.id, closedAs)"
+      @remove="remove(shown!.id)"
       @toggle-expanded="setExpanded(!expanded)"
     />
     <p v-else class="detail empty">Pick an item to see its notes.</p>

@@ -2,7 +2,7 @@
 
 **Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 and 2 are done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 and 2 and the new look are done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -17,7 +17,7 @@
 - [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Built, waiting for Connor to try it
+- [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture ← next
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
@@ -34,6 +34,7 @@
 - Before a migration, Jot saves a copy such as `jot-backup-v2.db` next to the database (`db.rs`). If that fails, nothing is migrated.
 - Marking an item as waiting clears a `show_on` of today or earlier, and its alarm, so it leaves Today. A later day stays and brings it back, and `T` puts a waiting item on Today. A due date that has come keeps it there, and Jot says so. Items already waiting on Today before this change stay until they're moved.
 - New (`Cmd+N`) opens a blank item for the view: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type. From Done it goes to Inbox, and from the digest to Today.
+- With nothing selected, the right side is a blank item for the view, the same page New opens. It doesn't take the keyboard, and clicking into it starts the item. On the digest it adds to Today without leaving the digest. Done shows a message instead.
 - A blank item is only in the editor (id 0 in `App.vue`) until it has a title or notes. From then on it saves as you type. Erasing all of it removes it again, and `Escape` drops a blank one. Notes without a title get the title "New item".
 - `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
 - Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
