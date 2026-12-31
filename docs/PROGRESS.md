@@ -98,6 +98,7 @@
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
+- The menu bar icon's source is `src-tauri/tray-icon.svg` (a slit-eyed cat with shoulders, picked by Connor). To change it, export it to `src-tauri/icons/tray.png` at 44×44, in black on transparent, and macOS colors it for the menu bar.
 - The version is only in `package.json`. `tauri.conf.json` points to it, and the one in `Cargo.toml` isn't used.
 - Releases are ad-hoc signed and not notarized (Connor chose not to pay for an Apple Developer account), so macOS blocks the first launch. [DOWNLOAD.md](DOWNLOAD.md) has the steps for people installing it.
 

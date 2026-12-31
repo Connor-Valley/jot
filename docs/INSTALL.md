@@ -34,5 +34,5 @@ They can run at the same time and share nothing.
 | Quick capture | `Cmd+Shift+J` | `Cmd+Option+Shift+J` |
 | Open the digest | `Cmd+Shift+U` | `Cmd+Option+Shift+U` |
 | Notes | `jot.db` | `jot-dev.db` |
-| Menu bar | checkmark and count | checkmark and "dev" with the count |
+| Menu bar | cat and count | cat and "dev" with the count |
 | Top of the sidebar | Jot | Jot (dev) |
