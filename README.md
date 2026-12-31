@@ -24,19 +24,22 @@ A small, fast notes and to-do app for macOS.
 - **Quick capture:** press `Cmd+Shift+J` in almost any app, type, and press Enter. You're back to what you were doing.
 - **Things come back on their day:** give an item a date and it waits in Later until then.
 - **A Today list that rolls:** whatever you don't finish is there tomorrow, in the order you put it. Add a due date only when something really has one.
-- **Morning digest:** at 9:00, Jot opens a summary of any missed due dates, what's for today and what you're waiting on.
+- **Morning digest:** at 9:00, Jot opens a summary of any missed due dates, what's for today, open PRs and what you're waiting on.
 - **Your own lists:** for anything that isn't for today, such as hackathon ideas. They stay out of Inbox and Today until you want them there.
+- **Profiles:** keep work and personal things apart. Each profile has its own items, lists, sidebar and color, and quick capture can save to any of them.
+- **PR tracking, if you want it:** mark a task "PR open" and it waits in In review until it's merged or needs changes. It's off until you turn it on in Settings, and you set it by hand: Jot never contacts GitHub.
 - **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
 - **A sidebar you can change:** hide, rename and reorder what's in it, or collapse it to just icons.
 - **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted. Click a link to open it, or paste one over selected text to turn that text into the link.
+- **Quick delete, with Undo:** one key or the trash icon, and no "are you sure?". Undo brings it back.
 - **Optional alarms:** for the few things that need an exact time.
-- **Menu bar icon:** shows how many items are left today.
+- **A cat in the menu bar:** shows how many items are left today.
 - **Private:** no account and no sync. Your notes stay on your Mac.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/capture-dark.png">
-  <img src="docs/images/capture-light.png" width="560" alt="The quick capture window, with a title, two lines of notes, and a menu for where it goes">
+  <img src="docs/images/capture-light.png" width="560" alt="The quick capture window, with a title, two lines of notes, and menus for the profile and where it goes">
 </picture>
 </div>
 
@@ -68,6 +71,7 @@ In quick capture:
 | `Shift+Enter` | Add notes, then new lines |
 | `Cmd+1` / `Cmd+2` / `Cmd+3` | Choose Inbox / Today / Tomorrow |
 | `Cmd+4` to `Cmd+9` | Choose one of your lists |
+| `Cmd+P` | Switch to the next profile, for this note only |
 | `Escape` | Discard |
 
 In the main window:
@@ -77,6 +81,7 @@ In the main window:
 | `Cmd+N` | New item |
 | `Cmd+,` | Open or close Settings |
 | `Ctrl+Cmd+S` | Collapse or expand the sidebar |
+| `Cmd+Z` | Bring back what you deleted last (until you quit Jot) |
 
 With an item selected:
 
@@ -88,7 +93,9 @@ With an item selected:
 | `D` | Pick a date |
 | `W` | Mark as waiting, or stop waiting |
 | `L` | Move to Later, or back to its list |
+| `P` | Mark its PR open, or back on Today for changes (with PR tracking on) |
 | `X` | Close as not planned |
+| `Delete` | Delete it |
 | `Cmd+Enter` | Complete or reopen |
 | `Cmd+Shift+F` | Expand the item to fill the window, or go back |
 | `Escape` | Leave a text field, so the single-letter keys work again |
@@ -96,6 +103,8 @@ With an item selected:
 ## Your data
 
 Everything is in one SQLite database on your Mac, at `~/Library/Application Support/com.connor.jot/jot.db`. To back it up, quit Jot and copy that folder. Updating or deleting the app leaves it alone.
+
+When a new version changes how notes are stored, Jot saves a copy of them in that folder first. Older versions can't open the notes after that.
 
 ## Good to know
 
@@ -105,7 +114,6 @@ Everything is in one SQLite database on your Mac, at `~/Library/Application Supp
 
 ## What's next
 
-- Pull request tracking, and separate work and personal profiles
 - Links between items, and search
 - Changing the shortcuts and digest time, launch at login, and export
 

@@ -2,7 +2,7 @@
 
 **Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-31):** milestones 1–5 are done, tried and approved by Connor. The redesign (steps 1 to 5 and the new look) is done and approved too, but not in a release yet. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-31):** milestones 1–5 are done, tried and approved by Connor. The redesign (steps 1 to 5 and the new look) is done and approved too, and released in 0.3.0 with everything else marked approved below. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -13,17 +13,17 @@
 - [x] Installable app: `pnpm build:app`, steps in [INSTALL.md](INSTALL.md)
 - [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
-- [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
-- [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30, not in a release yet
+- [x] Downloadable releases: a version tag makes GitHub build and publish a release, steps in [RELEASING.md](RELEASING.md)
+- [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30
+- [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30
+- [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30
+- [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30
 - [x] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture, draggable dividers, the window reopens where it was (tag `redesign-3`)
-- [x] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] Quick delete with undo: a key or a trash icon, no confirm. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31, not in a release yet
-- [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31, not in a release yet
+- [x] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Tried and approved by Connor on 2026-12-30
+- [x] Quick delete with undo: a key or a trash icon, no confirm. Tried and approved by Connor on 2026-12-30
+- [x] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Tried and approved by Connor on 2026-12-30
+- [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31
+- [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
