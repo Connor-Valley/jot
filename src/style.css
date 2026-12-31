@@ -1418,7 +1418,7 @@ input.switch[type="checkbox"]:checked::before {
 
 /* Capture.vue has the sizes that make up the window's height. */
 .capture-window {
-  /* How strong the colored line around the box and ears is. 0% is none, 100% is solid. */
+  /* How strong the color of the line around the box and ears, and of Save, is. 0% is none, 100% is solid. */
   --edge-strength: 35%;
   --edge: color-mix(in srgb, var(--accent) var(--edge-strength), transparent);
   position: relative;
@@ -1494,6 +1494,8 @@ input.switch[type="checkbox"]:checked::before {
 .capture-bar .go {
   height: 34px;
   padding: 0 18px;
+  color: var(--text);
+  background: var(--edge);
 }
 
 .capture-bar .danger {
