@@ -153,7 +153,7 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
     else if (item.closedAs === "notPlanned") parts.push({ text: "Not planned" });
     else if (prTracking.value && item.prState === "merged") parts.push({ text: "PR merged" });
   }
-  if (item.waiting) parts.push({ text: `Waiting${item.waitingOn ? ` on ${item.waitingOn}` : ""}` });
+  if (item.waiting && item.status === "open") parts.push({ text: `Waiting${item.waitingOn ? ` on ${item.waitingOn}` : ""}` });
   if (item.alarmTime && item.showOn! >= dateIn(0)) parts.push({ text: `Alarm ${timeLabel(item.alarmTime)}` });
   if (item.dueOn && item.status === "open") parts.push({ text: dueLabel(item), pastDue: item.pastDue });
   if (view.value === "today" || (view.value === "digest" && isOnToday(item))) {

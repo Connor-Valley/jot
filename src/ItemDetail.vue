@@ -361,12 +361,14 @@ const moreMenu = computed<MenuItem[][]>(() => {
   if (finish.length && props.prTracking && !item.inReview) {
     finish.unshift({ label: "PR open", hint: "P", run: () => emit("pr", "open") });
   }
+  const waiting: MenuItem = {
+    label: draft.waiting ? "Stop waiting" : "Waiting on…",
+    hint: "W",
+    run: () => setWaiting(!draft.waiting),
+  };
   const set: MenuItem[] = [
-    {
-      label: draft.waiting ? "Stop waiting" : "Waiting on…",
-      hint: "W",
-      run: () => setWaiting(!draft.waiting),
-    },
+    // A finished item keeps this out of sight, for when it's reopened.
+    ...(item.status === "open" ? [waiting] : []),
     { label: "Due date…", run: addDue },
     // An alarm rings on the item's day, so it needs one.
     { label: "Alarm…", hint: alarmDay.value ? "" : "needs a date", disabled: !alarmDay.value, run: addAlarm },
@@ -525,7 +527,7 @@ defineExpose({
           <AppIcon name="open" :weight="2.8" />
         </button>
       </span>
-      <label v-if="draft.waiting && !item.inReview" class="field wide">
+      <label v-if="draft.waiting && item.status === 'open' && !item.inReview" class="field wide">
         Waiting on
         <input ref="waitingOnInput" v-model="draft.waitingOn" placeholder="who or what?" @input="save(false)" />
       </label>
