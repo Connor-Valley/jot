@@ -15,7 +15,7 @@
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
 - [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
 - [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] Redesign 1. Rolling Today: no overdue, your own order, Crossed off today, optional due dates (tag `redesign-1`). Built, not tried by Connor yet
+- [ ] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Built, not tried by Connor yet
 - [ ] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons ← next
 - [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
@@ -28,7 +28,7 @@
 - An item is on Today from its `show_on` day or its due date, whichever is sooner (`listDay`). `show_on` is also the day in "On your list since", so `T` on an item that's already there leaves it alone.
 - `position` is Today's order. Every change to items first gives positions to whatever is on Today (`arranged` in `items.rs`), so items that arrive overnight or are added go to the end. Leaving Today clears it. `Option+Up/Down` or dragging moves an item.
 - A due date keeps an item on Today, even with `M` or `L`, and Jot says so. With only a future due date, it's in Upcoming under that day. With Later on as well, it's in Later until then.
-- Anything finished today shows under "Crossed off today", including items that weren't on Today. The counts leave those out.
+- Anything finished today shows under "Completed today", including items that weren't on Today. The counts leave those out.
 - Setting an alarm on a carried-over item puts it on today's date, because alarms ring on the `show_on` day.
 - Before a migration, Jot saves a copy such as `jot-backup-v2.db` next to the database (`db.rs`). If that fails, nothing is migrated.
 - In the plan but not in a build step: `W` taking an item out of Today. It still stays there for now, so fit it into step 2.

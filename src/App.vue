@@ -55,7 +55,7 @@ const groups = computed(() => {
     const crossedOff = items.value.filter((i) => i.status === "done");
     return [
       { label: "", items: openItems.value },
-      ...(crossedOff.length ? [{ label: "Crossed off today", items: crossedOff }] : []),
+      ...(crossedOff.length ? [{ label: "Completed today", items: crossedOff }] : []),
     ];
   }
   if (view.value !== "upcoming") return [{ label: "", items: items.value }];

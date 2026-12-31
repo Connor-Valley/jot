@@ -54,7 +54,7 @@ How I actually work (observed from a couple weeks of notes):
 
 ### Views (sidebar)
 - **Inbox:** captured items with no date, list, waiting or later flag.
-- **Today:** open items whose `show_on` or due date has come. Unfinished ones carry over in the same order, with a quiet "On your list since Monday". The order can be changed by hand. Finished items stay under "Crossed off today" until the next day.
+- **Today:** open items whose `show_on` or due date has come. Unfinished ones carry over in the same order, with a quiet "On your list since Monday". The order can be changed by hand. Finished items stay under "Completed today" until the next day.
 - **Waiting:** items flagged waiting, showing what they're waiting on. Marking an item as waiting takes it out of Today, unless it gets a day.
 - **Later:** items for future days, grouped by date, then someday items without one.
 - **Done:** finished items, most recent first.
@@ -124,7 +124,7 @@ How I actually work (observed from a couple weeks of notes):
 5. **Editor:** CodeMirror markdown notes with code blocks.
 
 Then the redesign, one step at a time:
-1. **Rolling Today:** no overdue, your own order, Crossed off today, optional due dates.
+1. **Rolling Today:** no overdue, your own order, Completed today, optional due dates.
 2. **Adding and finishing:** the New button, Not planned, a tidier row of buttons on each item.
 3. **Lists and sidebar:** your own lists; hide, rename and reorder; Later absorbs Upcoming; lists in quick capture.
 4. **PR tracking:** the extras in Settings, PR open, In review, the new digest.
