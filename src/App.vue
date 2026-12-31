@@ -133,7 +133,7 @@ const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
 
 const title = computed(() => {
-  if (settingsOpen.value) return hasProfiles.value ? `Settings for ${profile.value?.name}` : "Settings";
+  if (settingsOpen.value) return "Settings";
   return view.value === "digest" ? greeting() : viewName(view.value);
 });
 
@@ -826,7 +826,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app" :class="{ expanded, collapsed }" :style="columns.style.value">
+  <div class="app" :class="{ expanded, collapsed, settings: settingsOpen }" :style="columns.style.value">
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
@@ -910,7 +910,10 @@ onUnmounted(() => {
       <div class="heading" data-tauri-drag-region="deep">
         <div>
           <h1>{{ title }}</h1>
-          <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">
+          <p v-if="settingsOpen && hasProfiles" class="date">
+            The sidebar, lists and extras here are only for {{ profile?.name }}
+          </p>
+          <p v-else-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">
             {{ longDate() }}<template v-if="view === 'digest' && hasProfiles"> · {{ profile?.name }}</template>
             <button
               v-if="view === 'today'"
@@ -1071,13 +1074,7 @@ onUnmounted(() => {
       @remove="remove(shown!)"
       @toggle-expanded="setExpanded(!expanded)"
     />
-    <p v-else class="detail empty">
-      {{
-        settingsOpen
-          ? "Drag to reorder, and click a name to change it. Hiding something keeps everything in it."
-          : "Pick an item to see its notes."
-      }}
-    </p>
+    <p v-else-if="!settingsOpen" class="detail empty">Pick an item to see its notes.</p>
 
     <!-- Out here because the sidebar cuts off what's wider. -->
     <PopMenu
@@ -1090,7 +1087,7 @@ onUnmounted(() => {
 
     <!-- Last, so they're above the columns. Arrow keys move them too. -->
     <div
-      v-for="divider in ['sidebar', 'detail'] as const"
+      v-for="divider in settingsOpen ? (['sidebar'] as const) : (['sidebar', 'detail'] as const)"
       :key="divider"
       class="divider"
       :class="`at-${divider}`"

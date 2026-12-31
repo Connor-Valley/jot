@@ -742,20 +742,96 @@ li.compact {
   color: var(--text);
 }
 
-/* The settings, in place of the list */
-.settings li {
-  gap: 8px;
-  padding: 0 14px 0 8px;
+/* The settings, in place of the list and the open item */
+.app.settings {
+  grid-template-columns: var(--sidebar) minmax(0, 1fr);
 }
 
-.settings li.fixed {
-  padding-left: 48px;
+/* The page scrolls as a whole, with its bar at the window's edge. */
+.settings main {
+  padding: 22px 28px 32px;
+  overflow-y: auto;
+  container-type: inline-size;
+}
+
+.settings main > :not(.toast) {
+  flex: none;
+  width: 100%;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+
+.settings .heading {
+  padding-inline: 4px;
+}
+
+/* One column in a narrow window, two when both have room. */
+.settings-columns,
+.settings-columns > div {
+  display: grid;
+  gap: 18px;
+  align-content: start;
+  min-width: 0;
+}
+
+@container (min-width: 760px) {
+  .settings-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Each section is one card, with lines between its rows. */
+.settings section {
+  min-width: 0;
+  padding: 18px 12px 12px;
+  background: var(--card);
+  border-radius: 22px;
+}
+
+.settings h2 {
+  padding: 0 10px;
+  font-size: 18px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.settings main li {
+  gap: 8px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0 10px 0 4px;
+  background: none;
+  border-radius: 12px;
+}
+
+.settings main li:hover {
+  box-shadow: none;
+}
+
+.settings li + li:not(.drop-line) {
+  border-top: 1.5px solid var(--line);
+  border-radius: 0;
+}
+
+.settings main li.drop-line {
+  min-height: 0;
+  margin-top: -1px;
+  padding: 0;
+  background: var(--accent);
+}
+
+.settings main li.fixed {
+  padding-left: 44px;
   font-weight: 700;
 }
 
-.settings li.extra {
+.settings .hint {
+  font-weight: 600;
+}
+
+.settings main li.extra {
   gap: 14px;
-  padding: 9px 14px;
+  padding: 9px 10px;
 }
 
 .settings li button {
@@ -773,7 +849,9 @@ li.compact {
   outline: none;
 }
 
-.settings li:has(input:not([type]):focus) {
+.settings main li:not(.confirm):has(input:not([type]):focus) {
+  border-color: transparent;
+  border-radius: 12px;
   box-shadow: 0 0 0 2.5px var(--accent);
 }
 
@@ -815,11 +893,11 @@ li.compact {
 }
 
 .settings li:not(.confirm) > .profile-dot {
-  margin-left: 12px;
+  margin: 0 4px 0 8px;
 }
 
-.settings li.confirm {
-  padding: 12px 14px;
+.settings main li.confirm {
+  padding: 12px 10px;
 }
 
 .settings li.confirm form {
@@ -849,14 +927,14 @@ li.compact {
 }
 
 .settings .about {
-  padding: 0 4px 10px;
+  padding: 4px 10px 10px;
   font-size: 13px;
   font-weight: 600;
   color: var(--muted);
 }
 
 .new-profile {
-  margin-top: 4px;
+  margin: 8px 10px 4px;
 }
 
 input.switch[type="checkbox"] {

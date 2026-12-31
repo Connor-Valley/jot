@@ -16,7 +16,8 @@ export function dragRow(
 ) {
   const row = (e.currentTarget as HTMLElement).closest("li")!;
   const list = row.parentElement!;
-  const scroller = list.closest<HTMLElement>(".list")!;
+  // The settings scroll as a whole page.
+  const scroller = list.closest<HTMLElement>(".list, main")!;
   const startY = e.clientY;
   let drag: RowDrag | null = null;
 

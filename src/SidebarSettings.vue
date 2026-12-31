@@ -69,98 +69,105 @@ function remove(view: View) {
 </script>
 
 <template>
-  <div class="list settings">
-    <section v-for="isList in [false, true]" :key="String(isList)">
-      <h2>{{ isList ? "Your lists" : "Sidebar" }}</h2>
-      <p v-if="isList && !groupOf(true).length" class="empty">
-        None yet. Make one with the + next to Lists in the sidebar.
-      </p>
-      <ul>
-        <li
-          v-for="entry in groupOf(isList)"
-          :key="entry.view"
-          :class="{ fixed: isFixed(entry.view), dragging: entry.view === drag?.view, off: !entry.shown }"
-        >
-          <template v-if="deleting === entry.view">
-            <span class="grow question">Delete “{{ nameOf(entry) }}”? What’s in it is kept.</span>
-            <button type="button" class="pill" @click="deleting = null">Cancel</button>
-            <button type="button" class="pill danger" @click="remove(entry.view)">Delete</button>
-          </template>
-          <template v-else-if="isFixed(entry.view)">
-            <span class="grow">{{ nameOf(entry) }}</span>
-            <span class="hint">Always shown</span>
-          </template>
-          <template v-else>
-            <button
-              type="button"
-              class="grip"
-              :aria-label="`Move ${nameOf(entry)}. Use the up and down arrow keys, or drag.`"
-              @pointerdown="startDrag($event, entry.view)"
-              @keydown.up.prevent="step(entry.view, -1)"
-              @keydown.down.prevent="step(entry.view, 1)"
-            >
-              <AppIcon name="grip" :size="18" :weight="3" />
-            </button>
+  <div class="settings-columns">
+    <div>
+      <section v-for="isList in [false, true]" :key="String(isList)">
+        <h2>{{ isList ? "Your lists" : "Sidebar" }}</h2>
+        <p v-if="!isList" class="about">
+          Drag to reorder, and click a name to change it. Hiding something keeps everything in it.
+        </p>
+        <p v-if="isList && !groupOf(true).length" class="about">
+          None yet. Make one with the + next to Lists in the sidebar.
+        </p>
+        <ul>
+          <li
+            v-for="entry in groupOf(isList)"
+            :key="entry.view"
+            :class="{ fixed: isFixed(entry.view), dragging: entry.view === drag?.view, off: !entry.shown }"
+          >
+            <template v-if="deleting === entry.view">
+              <span class="grow question">Delete “{{ nameOf(entry) }}”? What’s in it is kept.</span>
+              <button type="button" class="pill" @click="deleting = null">Cancel</button>
+              <button type="button" class="pill danger" @click="remove(entry.view)">Delete</button>
+            </template>
+            <template v-else-if="isFixed(entry.view)">
+              <span class="grow">{{ nameOf(entry) }}</span>
+              <span class="hint">Always shown</span>
+            </template>
+            <template v-else>
+              <button
+                type="button"
+                class="grip"
+                :aria-label="`Move ${nameOf(entry)}. Use the up and down arrow keys, or drag.`"
+                @pointerdown="startDrag($event, entry.view)"
+                @keydown.up.prevent="step(entry.view, -1)"
+                @keydown.down.prevent="step(entry.view, 1)"
+              >
+                <AppIcon name="grip" :size="18" :weight="3" />
+              </button>
+              <input
+                class="grow"
+                :value="nameOf(entry)"
+                :aria-label="`Name of ${nameOf(entry)}`"
+                @change="rename($event, entry)"
+                @keydown.enter="($event.target as HTMLInputElement).blur()"
+                @keydown.esc.stop="undoRename($event, entry)"
+              />
+              <button
+                v-if="isList"
+                type="button"
+                class="trash"
+                :aria-label="`Delete ${nameOf(entry)}`"
+                title="Delete the list"
+                @click="deleting = entry.view"
+              >
+                <AppIcon name="trash" :size="18" :weight="2.2" />
+              </button>
+              <input
+                type="checkbox"
+                class="switch"
+                role="switch"
+                :checked="entry.shown"
+                :aria-label="`Show ${nameOf(entry)} in the sidebar`"
+                @change="emit('show', entry.view, ($event.target as HTMLInputElement).checked)"
+              />
+            </template>
+          </li>
+          <li
+            v-if="drag && (listIdOf(drag.view) !== null) === isList"
+            class="drop-line"
+            aria-hidden="true"
+            :style="{ top: `${drag.lineY}px` }"
+          />
+        </ul>
+      </section>
+    </div>
+    <div>
+      <slot />
+      <section>
+        <h2>Extras</h2>
+        <ul>
+          <li class="extra">
+            <label class="grow" for="pr-tracking">
+              <span class="item-title">PR tracking</span>
+              <span id="pr-tracking-about" class="meta">
+                Mark a task “PR open” and it waits in In review until it’s merged or needs changes. You set
+                it by hand.
+              </span>
+            </label>
             <input
-              class="grow"
-              :value="nameOf(entry)"
-              :aria-label="`Name of ${nameOf(entry)}`"
-              @change="rename($event, entry)"
-              @keydown.enter="($event.target as HTMLInputElement).blur()"
-              @keydown.esc.stop="undoRename($event, entry)"
-            />
-            <button
-              v-if="isList"
-              type="button"
-              class="trash"
-              :aria-label="`Delete ${nameOf(entry)}`"
-              title="Delete the list"
-              @click="deleting = entry.view"
-            >
-              <AppIcon name="trash" :size="18" :weight="2.2" />
-            </button>
-            <input
+              id="pr-tracking"
               type="checkbox"
               class="switch"
               role="switch"
-              :checked="entry.shown"
-              :aria-label="`Show ${nameOf(entry)} in the sidebar`"
-              @change="emit('show', entry.view, ($event.target as HTMLInputElement).checked)"
+              aria-label="PR tracking"
+              aria-describedby="pr-tracking-about"
+              :checked="prTracking"
+              @change="emit('prTracking', ($event.target as HTMLInputElement).checked)"
             />
-          </template>
-        </li>
-        <li
-          v-if="drag && (listIdOf(drag.view) !== null) === isList"
-          class="drop-line"
-          aria-hidden="true"
-          :style="{ top: `${drag.lineY}px` }"
-        />
-      </ul>
-    </section>
-    <section>
-      <h2>Extras</h2>
-      <ul>
-        <li class="extra">
-          <label class="grow" for="pr-tracking">
-            <span class="item-title">PR tracking</span>
-            <span id="pr-tracking-about" class="meta">
-              Mark a task “PR open” and it waits in In review until it’s merged or needs changes. You set
-              it by hand.
-            </span>
-          </label>
-          <input
-            id="pr-tracking"
-            type="checkbox"
-            class="switch"
-            role="switch"
-            aria-label="PR tracking"
-            aria-describedby="pr-tracking-about"
-            :checked="prTracking"
-            @change="emit('prTracking', ($event.target as HTMLInputElement).checked)"
-          />
-        </li>
-      </ul>
-    </section>
-    <slot />
+          </li>
+        </ul>
+      </section>
+    </div>
   </div>
 </template>

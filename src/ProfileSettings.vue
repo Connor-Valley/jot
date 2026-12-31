@@ -74,7 +74,7 @@ defineExpose({ startNew });
 <template>
   <section>
     <h2>Profiles</h2>
-    <p v-if="profiles.length < 2" class="about">
+    <p class="about">
       Keep work, personal things or a project apart. Each profile has its own items, lists, sidebar, extras
       and color.
     </p>
