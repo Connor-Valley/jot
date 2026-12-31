@@ -18,6 +18,7 @@ pub struct Entry {
 /// Inbox and Today have none, because they always stay as they are.
 fn row(view: View) -> Result<String> {
     let name = match view {
+        View::Review => "review",
         View::Waiting => "waiting",
         View::Later => "later",
         View::Notes => "notes",
@@ -58,8 +59,10 @@ pub fn entries(conn: &Connection) -> Result<Vec<Entry>> {
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         .and_then(|rows| rows.collect())
         .map_err(err)?;
+    let pr_tracking = pr_tracking(conn)?;
     for (view, name, shown) in views {
         let view = match view.as_str() {
+            "review" if pr_tracking => View::Review,
             "waiting" => View::Waiting,
             "later" => View::Later,
             "notes" => View::Notes,
@@ -156,6 +159,23 @@ pub fn arrange(conn: &Connection, views: &[View]) -> Result<()> {
     tx.commit().map_err(err)
 }
 
+/// Whether items can be marked "PR open". In review is only an entry while it's on.
+pub fn pr_tracking(conn: &Connection) -> Result<bool> {
+    let sql = "SELECT enabled FROM extras WHERE name = 'prTracking'";
+    conn.query_row(sql, [], |row| row.get(0)).map_err(err)
+}
+
+/// Switching it off changes no items, so switching it on again brings In review back.
+pub fn set_pr_tracking(conn: &Connection, on: bool) -> Result<()> {
+    let sql = "UPDATE extras SET enabled = ?1 WHERE name = 'prTracking'";
+    conn.execute(sql, [on]).map_err(err)?;
+    if on {
+        // Even if it was hidden before, or nothing would seem to happen.
+        set_shown(conn, View::Review, true)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -230,6 +250,25 @@ mod tests {
             assert!(set_shown(&conn, view, false).is_err());
             assert!(arrange(&conn, &[View::Done, view]).is_err());
         }
+    }
+
+    #[test]
+    fn in_review_comes_with_pr_tracking() {
+        let conn = db();
+        assert!(!shown(&conn).contains(&View::Review));
+        set_pr_tracking(&conn, true).unwrap();
+        assert_eq!(shown(&conn)[..3], [View::Inbox, View::Today, View::Review]);
+        rename(&conn, View::Review, "PRs").unwrap();
+        set_shown(&conn, View::Review, false).unwrap();
+        set_pr_tracking(&conn, false).unwrap();
+        assert!(
+            entries(&conn)
+                .unwrap()
+                .iter()
+                .all(|e| e.view != View::Review)
+        );
+        set_pr_tracking(&conn, true).unwrap();
+        assert!(shown(&conn).contains(&View::Review));
     }
 
     #[test]

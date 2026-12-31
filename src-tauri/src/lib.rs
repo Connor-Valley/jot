@@ -12,7 +12,7 @@ use rusqlite::Connection;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::Db;
-use items::{ClosedAs, Day, Item, ItemEdit, Reschedule, Result, View};
+use items::{ClosedAs, Day, Item, ItemEdit, PrState, Reschedule, Result, View};
 
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
@@ -55,6 +55,14 @@ fn arrange_views(db: State<'_, Db>, views: Vec<View>) -> Result<()> {
 }
 
 #[tauri::command]
+fn set_pr_tracking(app: AppHandle, db: State<'_, Db>, on: bool) -> Result<()> {
+    sidebar::set_pr_tracking(&*lock(&db)?, on)?;
+    // What's in review can go back to Today.
+    tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
 fn create_item(app: AppHandle, db: State<'_, Db>, title: String, view: View) -> Result<Item> {
     let item = items::create(&*lock(&db)?, &title, view)?;
     tray::refresh(&app);
@@ -78,6 +86,13 @@ fn reschedule_item(app: AppHandle, db: State<'_, Db>, id: i64, change: Reschedul
 #[tauri::command]
 fn move_today_item(db: State<'_, Db>, id: i64, before: Option<i64>) -> Result<()> {
     items::move_today(&*lock(&db)?, id, before)
+}
+
+#[tauri::command]
+fn set_item_pr(app: AppHandle, db: State<'_, Db>, id: i64, state: PrState) -> Result<Item> {
+    let item = items::set_pr(&*lock(&db)?, id, state)?;
+    tray::refresh(&app);
+    Ok(item)
 }
 
 #[tauri::command]
@@ -166,10 +181,12 @@ pub fn run() {
             rename_view,
             show_view,
             arrange_views,
+            set_pr_tracking,
             create_item,
             update_item,
             reschedule_item,
             move_today_item,
+            set_item_pr,
             close_item,
             delete_item,
             capture_item,

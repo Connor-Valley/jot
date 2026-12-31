@@ -20,6 +20,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0003_due_and_position.sql"),
     include_str!("../migrations/0004_closed_as.sql"),
     include_str!("../migrations/0005_lists_and_sidebar.sql"),
+    include_str!("../migrations/0006_pr_tracking.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
@@ -182,6 +183,41 @@ mod tests {
             )
             .unwrap();
         assert_eq!(row, ("onea\nb2026-12-302027-01-023then".into(), None));
+    }
+
+    #[test]
+    fn pr_tracking_starts_off_and_leaves_items_alone() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..5] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 5).unwrap();
+        conn.execute_batch(
+            "INSERT INTO lists (name, position) VALUES ('Ideas', 1);
+             INSERT INTO items (title, notes, show_on, position, list_id, updated_at)
+             VALUES ('one', 'a\nb', '2026-12-30', 3, 1, 'then');
+             UPDATE sidebar_views SET name = 'On hold', shown = 0 WHERE view = 'waiting';",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let row: (String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT title || notes || show_on || position || list_id || updated_at, pr_state, pr_link
+                 FROM items",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("onea\nb2026-12-3031then".into(), None, None));
+        let kept: String = conn
+            .query_row(
+                "SELECT name || shown || position || (SELECT enabled FROM extras)
+                 FROM sidebar_views WHERE view = 'waiting'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(kept, "On hold010");
     }
 
     #[test]

@@ -136,13 +136,14 @@ fn last_check(conn: &Connection, file: &Path, now: &str) -> Result<Option<String
 fn due_between(conn: &Connection, last: &str, now: &str) -> Result<Due> {
     let digest_at = format!("{}T{DIGEST_TIME}", &now[..10]);
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT id, title FROM items
-             WHERE status = 'open'
+             WHERE {}
                AND show_on || 'T' || alarm_time > ?1
                AND show_on || 'T' || alarm_time <= ?2
              ORDER BY show_on, alarm_time, id",
-        )
+            items::live()
+        ))
         .map_err(|e| e.to_string())?;
     let alarms = stmt
         .query_map(params![last, now], |row| {
@@ -230,6 +231,12 @@ mod tests {
             let due = due_between(&conn, last, now).unwrap();
             due.alarms.into_iter().map(|a| a.title).collect()
         };
+        conn.execute_batch(
+            "UPDATE extras SET enabled = 1;
+             INSERT INTO items (title, show_on, alarm_time, pr_state)
+                 VALUES ('in review', '2026-12-30', '15:00', 'open');",
+        )
+        .unwrap();
         assert!(titles("2026-12-30T14:58", "2026-12-30T14:59").is_empty());
         assert_eq!(titles("2026-12-30T14:59", "2026-12-30T15:00"), ["due"]);
         assert!(titles("2026-12-30T15:00", "2026-12-30T15:01").is_empty());

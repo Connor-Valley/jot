@@ -24,13 +24,18 @@ pub struct Item {
     due_on: Option<String>,
     /// The day it gets onto Today, from `show_on` and `due_on`.
     list_day: Option<String>,
-    /// Open, with a due date that has gone by.
+    /// Still to do, with a due date that has gone by.
     past_due: bool,
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
     /// One of the user's own lists.
     list_id: Option<i64>,
+    /// Where its pull request is, if it has one.
+    pr_state: Option<String>,
+    pr_link: Option<String>,
+    /// Its PR is open, so there's nothing to do for now.
+    in_review: bool,
     created_at: String,
     updated_at: String,
     completed_at: Option<String>,
@@ -50,6 +55,7 @@ pub struct ItemEdit {
     waiting_on: Option<String>,
     later: bool,
     list_id: Option<i64>,
+    pr_link: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
@@ -58,6 +64,8 @@ pub enum View {
     Digest,
     Inbox,
     Today,
+    /// Only with PR tracking on.
+    Review,
     Waiting,
     Later,
     Notes,
@@ -112,9 +120,27 @@ impl ClosedAs {
     }
 }
 
+/// The steps of a pull request that can be set by hand. Completing an item in review
+/// is what marks it merged.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrState {
+    Open,
+    ChangesRequested,
+}
+
+/// Items with an open PR. With PR tracking off, they're like any other open item.
+const IN_REVIEW: &str = "(status = 'open' AND pr_state IS 'open'
+    AND (SELECT enabled FROM extras WHERE name = 'prTracking'))";
+
+/// Open items there's something to do for, so not the ones in review.
+pub fn live() -> String {
+    format!("(status = 'open' AND NOT {IN_REVIEW})")
+}
+
 /// Open items that belong on Today. Unfinished ones stay until they're handled.
 fn on_today() -> String {
-    format!("(status = 'open' AND ifnull({LIST_DAY} <= {TODAY}, 0))")
+    format!("({} AND ifnull({LIST_DAY} <= {TODAY}, 0))", live())
 }
 
 /// The order of Today. Items that got there by themselves overnight have no
@@ -126,40 +152,47 @@ fn today_order() -> String {
 impl View {
     /// What the view counts. Today also lists what was finished today.
     fn filter(self) -> String {
-        let on_today = on_today();
+        let (on_today, live) = (on_today(), live());
         match self {
-            View::Digest => format!("{on_today} OR (status = 'open' AND waiting)"),
+            View::Digest => format!("{on_today} OR {IN_REVIEW} OR ({live} AND waiting)"),
             // Notes can't be completed, so they'd never leave the inbox.
             View::Inbox => format!(
-                "status = 'open' AND kind = 'task' AND {LIST_DAY} IS NULL \
+                "{live} AND kind = 'task' AND {LIST_DAY} IS NULL \
                  AND NOT waiting AND NOT later AND list_id IS NULL"
             ),
             View::Today => on_today,
-            View::Waiting => "status = 'open' AND waiting".into(),
+            View::Review => IN_REVIEW.into(),
+            View::Waiting => format!("{live} AND waiting"),
             // A due date brings an item back even if it was put off.
             View::Later => {
-                format!("status = 'open' AND (later OR {LIST_DAY} IS NOT NULL) AND NOT {on_today}")
+                format!("{live} AND (later OR {LIST_DAY} IS NOT NULL) AND NOT {on_today}")
             }
             View::Notes => "kind = 'note'".into(),
             View::Done => "status = 'done'".into(),
-            View::List(id) => format!("status = 'open' AND list_id = {id}"),
+            View::List(id) => format!("{live} AND list_id = {id}"),
         }
     }
 
     fn order(self) -> String {
         match self {
-            // Missed due dates, then the rest of today, then whatever else is waiting.
+            // Missed due dates, the rest of today, open PRs, then whatever else is waiting.
             View::Digest => format!(
-                "CASE WHEN past_due THEN 0 WHEN {} THEN 1 ELSE 2 END, {}",
+                "CASE WHEN past_due THEN 0 WHEN {} THEN 1 WHEN in_review THEN 2 ELSE 3 END,
+                 iif(in_review, completed_at, NULL) DESC, {}",
                 on_today(),
                 today_order()
             ),
-            View::Today => format!("status = 'done', completed_at DESC, {}", today_order()),
+            // `completed_at` only counts for what's crossed off.
+            View::Today => format!(
+                "status = 'done' OR in_review,
+                 iif(status = 'done' OR in_review, completed_at, NULL) DESC, {}",
+                today_order()
+            ),
             // Future days first, then what has no date.
             View::Later => {
                 format!("{LIST_DAY} NULLS LAST, iif({LIST_DAY} IS NULL, -id, id)")
             }
-            View::Done => "completed_at DESC, id DESC".into(),
+            View::Review | View::Done => "completed_at DESC, id DESC".into(),
             _ => "id DESC".into(),
         }
     }
@@ -180,9 +213,11 @@ pub fn err(e: rusqlite::Error) -> String {
 fn select() -> String {
     format!(
         "SELECT id, title, notes, kind, status, closed_as, show_on, alarm_time, due_on, waiting, waiting_on,
-                later, list_id, created_at, updated_at, completed_at, {LIST_DAY} AS list_day,
-                status = 'open' AND ifnull(due_on < {TODAY}, 0) AS past_due
-         FROM items"
+                later, list_id, pr_state, pr_link, created_at, updated_at, completed_at,
+                {LIST_DAY} AS list_day, {IN_REVIEW} AS in_review,
+                {} AND ifnull(due_on < {TODAY}, 0) AS past_due
+         FROM items",
+        live()
     )
 }
 
@@ -203,6 +238,9 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         waiting_on: row.get("waiting_on")?,
         later: row.get("later")?,
         list_id: row.get("list_id")?,
+        pr_state: row.get("pr_state")?,
+        pr_link: row.get("pr_link")?,
+        in_review: row.get("in_review")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
         completed_at: row.get("completed_at")?,
@@ -237,13 +275,14 @@ fn clean_date(conn: &Connection, date: Option<String>) -> Result<Option<String>>
 }
 
 /// Gives every item on Today a fixed position, with new arrivals at the end.
-/// Open items that left lose theirs. Finished ones keep it, for reopening.
+/// Open items that left lose theirs. Crossed off ones keep it, for reopening.
 fn settle(conn: &Connection) -> Result<()> {
     let on_today = on_today();
     conn.execute(
         &format!(
             "UPDATE items SET position = NULL
-             WHERE position IS NOT NULL AND status = 'open' AND NOT {on_today}"
+             WHERE position IS NOT NULL AND {} AND NOT {on_today}",
+            live()
         ),
         [],
     )
@@ -310,7 +349,8 @@ pub fn list(conn: &Connection, view: View) -> Result<Vec<Item>> {
     let mut filter = view.filter();
     if view == View::Today {
         filter += &format!(
-            " OR (status = 'done' AND ifnull(date(completed_at, 'localtime') = {TODAY}, 0))"
+            " OR ((status = 'done' OR {IN_REVIEW})
+                  AND ifnull(date(completed_at, 'localtime') = {TODAY}, 0))"
         );
     }
     let sql = format!("{} WHERE {filter} ORDER BY {}", select(), view.order());
@@ -415,10 +455,11 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
         conn.execute(
             &format!(
                 "UPDATE items SET title = ?2, notes = ?3, kind = ?4, show_on = ?5, waiting = ?6,
-                    waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11, list_id = ?12,
+                    waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11, list_id = ?12, pr_link = ?13,
                     status = CASE WHEN ?9 THEN 'open' ELSE status END,
                     completed_at = CASE WHEN ?9 THEN NULL ELSE completed_at END,
                     closed_as = CASE WHEN ?9 THEN NULL ELSE closed_as END,
+                    pr_state = CASE WHEN ?9 THEN NULL ELSE pr_state END,
                     updated_at = {NOW}
              WHERE id = ?1"
             ),
@@ -434,7 +475,8 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
                 reopen,
                 alarm_time,
                 due_on,
-                edit.list_id
+                edit.list_id,
+                edit.pr_link.as_deref().map(str::trim).filter(|l| !l.is_empty())
             ],
         )
         .map_err(err)?;
@@ -466,7 +508,36 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
     })
 }
 
-/// Finishes an item, or reopens it with `None`.
+/// Marks an item's PR open, which crosses it off and puts it in In review, or puts it
+/// back on Today because changes were requested.
+pub fn set_pr(conn: &Connection, id: i64, state: PrState) -> Result<Item> {
+    if !crate::sidebar::pr_tracking(conn)? {
+        return Err("PR tracking is off.".into());
+    }
+    let item = get(conn, id)?;
+    if item.kind == "note" || item.status != "open" {
+        return Err("Only an open task can have an open PR.".into());
+    }
+    let set = match state {
+        // Its day stays, so undoing this puts it back where it was.
+        PrState::Open => format!("pr_state = 'open', completed_at = {NOW}"),
+        PrState::ChangesRequested => format!(
+            "pr_state = 'changesRequested', completed_at = NULL, show_on = {TODAY},
+             alarm_time = NULL, waiting = 0, later = 0, position = NULL"
+        ),
+    };
+    arranged(conn, || {
+        conn.execute(
+            &format!("UPDATE items SET {set}, updated_at = {NOW} WHERE id = ?1"),
+            [id],
+        )
+        .map_err(err)?;
+        get(conn, id)
+    })
+}
+
+/// Finishes an item, or reopens it with `None`. Reopening one in review means its PR
+/// isn't open after all. Its link always stays.
 pub fn set_closed(conn: &Connection, id: i64, closed_as: Option<ClosedAs>) -> Result<Item> {
     if get(conn, id)?.kind == "note" {
         return Err("Notes can't be finished.".into());
@@ -481,6 +552,7 @@ pub fn set_closed(conn: &Connection, id: i64, closed_as: Option<ClosedAs>) -> Re
                     status = CASE WHEN ?2 IS NULL THEN 'open' ELSE 'done' END,
                     completed_at = CASE WHEN ?2 IS NOT NULL THEN {NOW} END,
                     closed_as = ?2,
+                    pr_state = CASE WHEN ?2 = 'completed' AND {IN_REVIEW} THEN 'merged' END,
                     updated_at = {NOW}
              WHERE id = ?1"
             ),
@@ -525,6 +597,7 @@ mod tests {
             waiting_on: item.waiting_on.clone(),
             later: item.later,
             list_id: item.list_id,
+            pr_link: item.pr_link.clone(),
         }
     }
 
@@ -894,6 +967,111 @@ mod tests {
         let due = dated(&conn, "due", Some("+0 days"), Some("+0 days"));
         to(due.id, Reschedule::ToggleWaiting);
         assert_eq!(titles(&conn, View::Today), ["due"]);
+    }
+
+    fn tracked() -> Connection {
+        let conn = db();
+        crate::sidebar::set_pr_tracking(&conn, true).unwrap();
+        conn
+    }
+
+    #[test]
+    fn an_open_pr_is_crossed_off_today_and_waits_in_review() {
+        let conn = tracked();
+        let a = create(&conn, "a", View::Today).unwrap();
+        create(&conn, "b", View::Today).unwrap();
+        let link = ItemEdit {
+            pr_link: Some(" https://example.com/pull/1 ".into()),
+            ..edit(&a)
+        };
+        update(&conn, a.id, link).unwrap();
+        let a = set_pr(&conn, a.id, PrState::Open).unwrap();
+        assert!(a.in_review && a.status == "open");
+        assert_eq!(a.pr_link.as_deref(), Some("https://example.com/pull/1"));
+        assert_eq!(titles(&conn, View::Review), ["a"]);
+        assert_eq!(titles(&conn, View::Today), ["b", "a"]);
+        assert_eq!(count(&conn, View::Today).unwrap(), 1);
+        assert_eq!(titles(&conn, View::Digest), ["b", "a"]);
+        assert!(titles(&conn, View::Done).is_empty());
+
+        // Not open after all, it's back in its place.
+        let a = set_done(&conn, a.id, false).unwrap();
+        assert!(!a.in_review && a.pr_state.is_none() && a.pr_link.is_some());
+        assert_eq!(titles(&conn, View::Today), ["a", "b"]);
+
+        // The next day it's only in In review.
+        set_pr(&conn, a.id, PrState::Open).unwrap();
+        sleep(&conn);
+        assert_eq!(titles(&conn, View::Today), ["b"]);
+        assert_eq!(titles(&conn, View::Review), ["a"]);
+
+        // Changes requested puts it on Today, as something new.
+        let a = set_pr(&conn, a.id, PrState::ChangesRequested).unwrap();
+        assert_eq!(a.show_on, Some(day(&conn, "+0 days")));
+        assert_eq!(titles(&conn, View::Today), ["b", "a"]);
+        assert!(titles(&conn, View::Review).is_empty());
+
+        set_pr(&conn, a.id, PrState::Open).unwrap();
+        let a = set_done(&conn, a.id, true).unwrap();
+        assert_eq!(a.pr_state.as_deref(), Some("merged"));
+        assert_eq!(titles(&conn, View::Done), ["a"]);
+        assert!(titles(&conn, View::Review).is_empty());
+        assert!(set_pr(&conn, a.id, PrState::Open).is_err());
+        let a = set_done(&conn, a.id, false).unwrap();
+        assert!(a.pr_state.is_none() && a.pr_link.is_some());
+    }
+
+    #[test]
+    fn items_in_review_are_in_no_other_view() {
+        let conn = tracked();
+        let list = View::List(crate::sidebar::create_list(&conn, "Ideas").unwrap());
+        for view in [View::Inbox, View::Waiting, View::Later, list] {
+            let item = create(&conn, "x", view).unwrap();
+            set_pr(&conn, item.id, PrState::Open).unwrap();
+            assert!(titles(&conn, view).is_empty(), "{view:?}");
+        }
+        assert_eq!(count(&conn, View::Review).unwrap(), 4);
+
+        // Not even with a missed due date.
+        let due = dated(&conn, "due", None, Some("-1 day"));
+        let due = set_pr(&conn, due.id, PrState::Open).unwrap();
+        assert!(!due.past_due);
+        assert_eq!(count(&conn, View::Today).unwrap(), 0);
+
+        let note = create(&conn, "note", View::Notes).unwrap();
+        assert!(set_pr(&conn, note.id, PrState::Open).is_err());
+    }
+
+    #[test]
+    fn switching_pr_tracking_off_makes_them_normal_tasks_again() {
+        let conn = tracked();
+        let a = create(&conn, "a", View::Today).unwrap();
+        create(&conn, "b", View::Today).unwrap();
+        let inbox = create(&conn, "inbox", View::Inbox).unwrap();
+        let link = ItemEdit {
+            pr_link: Some("example.com".into()),
+            ..edit(&a)
+        };
+        update(&conn, a.id, link).unwrap();
+        set_pr(&conn, a.id, PrState::Open).unwrap();
+        set_pr(&conn, inbox.id, PrState::Open).unwrap();
+
+        crate::sidebar::set_pr_tracking(&conn, false).unwrap();
+        assert!(titles(&conn, View::Review).is_empty());
+        assert_eq!(titles(&conn, View::Today), ["a", "b"]);
+        assert_eq!(count(&conn, View::Today).unwrap(), 2);
+        assert_eq!(titles(&conn, View::Inbox), ["inbox"]);
+        assert_eq!(
+            get(&conn, a.id).unwrap().pr_link.as_deref(),
+            Some("example.com")
+        );
+        assert!(set_pr(&conn, a.id, PrState::Open).is_err());
+
+        // Switched on again, they're back in review, except what was finished meanwhile.
+        let done = set_done(&conn, inbox.id, true).unwrap();
+        assert_eq!(done.pr_state, None);
+        crate::sidebar::set_pr_tracking(&conn, true).unwrap();
+        assert_eq!(titles(&conn, View::Review), ["a"]);
     }
 
     #[test]
