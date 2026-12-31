@@ -14,6 +14,7 @@
 - [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
 - [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
+- [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Waiting for Connor to try them
 - [ ] 6. Tags, links, search ← next
 - [ ] 7. Polish
 
@@ -27,16 +28,19 @@
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
 - Jot must be running for both. `last-check` next to the database holds when reminders were last checked, so ones missed while Jot was closed or the Mac slept come once, late.
 - Dev builds print notifications to the terminal instead of sending them, because the plugin would send them as Terminal and could trigger a permission prompt.
-- The notes editor (`src/editor.ts`) only styles text, and nothing rewrites a note on open or save. Markdown symbols are hidden except where the cursor is, like Obsidian (Connor's choice). `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list without ever adding a blank line, `Tab` and `Shift+Tab` indent, `Escape` leaves.
+- The notes editor (`src/editor.ts`) only styles text, and nothing rewrites a note on open or save. Markdown symbols are hidden except where the cursor is, like Obsidian (Connor's choice). `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list without ever adding a blank line, `Shift+Enter` adds a line to the same item, `Escape` leaves.
+- `Tab` and `Shift+Tab` move a list item one level, along with everything inside it, and renumber. A list's first item can't be indented, because there's nothing to put it under. Wrapped lines start under the item's text; `editor.ts` measures that, since the font isn't monospaced.
+- A plain click on a link opens it (`http`, `https`, `mailto` and `www.` only). To edit one, click beside it or move in with the arrow keys. Pasting an address over selected text makes that text the link.
+- Enter in the main window's add bar opens the new item with the cursor in its notes. Quick capture doesn't do this.
 - Code blocks without a language are highlighted as JSON. JSON pasted outside a block is shown as code too, so no symbol inside it is hidden. Pasted Windows line endings become plain ones, as in any text field.
 - `Cmd+Shift+F` or the Expand button makes the open item fill Jot's window (not macOS full screen). `Escape` leaves the text first, then goes back. While expanded, moving or completing the item keeps it open, and the arrows don't change items.
 - Indented lines, `---` under a line, and HTML are left as plain text on purpose, so quick notes don't turn into code or headings.
-- Quick capture's notes field is still plain text.
+- Quick capture's notes use the same editor. `Enter` saves there, so `Shift+Enter` does what `Enter` does in the main window, such as continuing a list.
 - Quick capture is `Cmd+Shift+J` (`Cmd+Option+Shift+J` in dev builds), set in `src-tauri/src/capture.rs`. Making it configurable comes with the settings screen in milestone 7. In the window, `Enter` saves, `Shift+Enter` opens notes (then adds lines), `Cmd+1/2/3` picks inbox/today/tomorrow, `Escape` discards, and the hotkey puts it away but keeps the draft.
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
 - A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
-- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, and opening Jot from Applications.
+- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link reaching the browser, and opening Jot from Applications.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Those get their own migration in milestone 6, as do item links and full-text search.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.

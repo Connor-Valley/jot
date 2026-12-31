@@ -8,6 +8,8 @@
 
 A small, fast notes and to-do app for macOS.
 
+[![Downloads](https://img.shields.io/github/downloads/Connor-Valley/jot/total?label=downloads)](https://github.com/Connor-Valley/jot/releases)
+
 [Download](https://github.com/Connor-Valley/jot/releases/latest) · [Features](#features) · [Install](#install) · [Shortcuts](#keyboard-shortcuts)
 
 </div>
@@ -23,7 +25,7 @@ A small, fast notes and to-do app for macOS.
 - **Things come back on their day:** give an item a date and it stays out of the way until then. Unfinished items stay in Today until you deal with them.
 - **Morning digest:** at 9:00, Jot opens a summary of what's overdue, what's for today and what you're waiting on.
 - **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
-- **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted.
+- **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted. Click a link to open it, or paste one over selected text to turn that text into the link.
 - **Optional alarms:** for the few things that need an exact time.
 - **Menu bar icon:** shows how many items are left today.
 - **Private:** no account and no sync. Your notes stay on your Mac.
