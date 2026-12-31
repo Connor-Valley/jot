@@ -117,7 +117,9 @@ export const api = {
   setPr: (id: number, state: PrStep) => invoke<Item>("set_item_pr", { id, state }),
   /** Finishes an item, or reopens it with null. */
   close: (id: number, closedAs: ClosedAs | null) => invoke<Item>("close_item", { id, closedAs }),
-  remove: (id: number) => invoke<void>("delete_item", { id }),
+  remove: (id: number, undoable: boolean) => invoke<void>("delete_item", { id, undoable }),
+  /** Brings back the item deleted last, or null if there's none. Jot forgets them when it quits. */
+  undoDelete: () => invoke<Item | null>("undo_delete"),
 };
 
 /** The local date `n` days from now, as YYYY-MM-DD. */

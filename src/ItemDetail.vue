@@ -47,7 +47,7 @@ const draft = reactive({
 // The time being picked. It only becomes the item's alarm with the Set alarm button.
 const alarmInput = ref(props.item.alarmTime ?? "");
 /** The menu open above the floating bar. */
-const menu = ref<"" | "when" | "list" | "more" | "delete">("");
+const menu = ref<"" | "when" | "list" | "more">("");
 /** Whether the date menu was opened from the day under the title. */
 const underDay = ref(false);
 const dateInput = ref<HTMLInputElement>();
@@ -377,17 +377,10 @@ const moreMenu = computed<MenuItem[][]>(() => {
     { label: isTask ? "Turn into a note" : "Turn into a task", run: () => setKind(isTask ? "note" : "task") },
     { label: props.expanded ? "Back to tasks" : "Fill the window", hint: "⇧⌘F", run: () => emit("toggleExpanded") },
   ];
-  if (item.id) rare.push({ label: "Delete…", danger: true, run: () => (menu.value = "delete") });
+  if (item.id) rare.push({ label: "Delete", hint: "⌫", danger: true, run: () => emit("remove") });
   // Nothing to plan while the PR is open.
   return [finish, item.inReview ? [] : set, rare].filter((group) => group.length);
 });
-
-const deleteMenu: MenuItem[][] = [
-  [
-    { label: "Cancel", run: () => {} },
-    { label: "Delete", danger: true, run: () => emit("remove") },
-  ],
-];
 
 const finishLabel = computed(() =>
   props.item.status === "done" ? "Reopen" : props.item.inReview ? "Merged" : "Done",
@@ -546,14 +539,6 @@ defineExpose({
     />
     <PopMenu v-if="menu === 'list'" class="above-dock" label="Put in a list" :groups="listMenu" @close="menu = ''" />
     <PopMenu v-if="menu === 'more'" class="above-dock" label="More actions" :groups="moreMenu" @close="menu = ''" />
-    <PopMenu
-      v-if="menu === 'delete'"
-      class="above-dock"
-      label="Delete for good?"
-      show-label
-      :groups="deleteMenu"
-      @close="menu = ''"
-    />
     <div class="dock">
       <button
         v-if="item.id && item.kind === 'task'"

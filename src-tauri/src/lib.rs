@@ -14,6 +14,9 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use db::Db;
 use items::{ClosedAs, Day, Item, ItemEdit, PrState, Reschedule, Result, View};
 
+/// What was deleted since Jot was opened, latest last, so it can be undone.
+type Trash = Mutex<Vec<items::Deleted>>;
+
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
 }
@@ -108,10 +111,36 @@ fn close_item(
 }
 
 #[tauri::command]
-fn delete_item(app: AppHandle, db: State<'_, Db>, id: i64) -> Result<()> {
-    items::delete(&*lock(&db)?, id)?;
+fn delete_item(
+    app: AppHandle,
+    db: State<'_, Db>,
+    trash: State<'_, Trash>,
+    id: i64,
+    undoable: bool,
+) -> Result<()> {
+    let deleted = items::delete(&*lock(&db)?, id)?;
+    if undoable {
+        trash.lock().map_err(|e| e.to_string())?.extend(deleted);
+    }
     tray::refresh(&app);
     Ok(())
+}
+
+/// Brings back the item deleted last, or nothing if there's none left.
+#[tauri::command]
+fn undo_delete(app: AppHandle, db: State<'_, Db>, trash: State<'_, Trash>) -> Result<Option<Item>> {
+    let item = {
+        let mut trash = trash.lock().map_err(|e| e.to_string())?;
+        let Some(deleted) = trash.last() else {
+            return Ok(None);
+        };
+        // If this fails, it can still be tried again.
+        let item = items::restore(&*lock(&db)?, deleted)?;
+        trash.pop();
+        item
+    };
+    tray::refresh(&app);
+    Ok(Some(item))
 }
 
 #[tauri::command]
@@ -144,6 +173,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage::<Db>(Mutex::new(db::open(&dir.join(db::DB_FILE))?));
+            app.manage(Trash::default());
             frame::setup(app)?;
             capture::setup(app)?;
             tray::setup(app)?;
@@ -189,6 +219,7 @@ pub fn run() {
             set_item_pr,
             close_item,
             delete_item,
+            undo_delete,
             capture_item,
             hide_capture
         ])

@@ -15,7 +15,7 @@ export interface MenuItem {
 import { onMounted, ref } from "vue";
 
 defineOptions({ inheritAttrs: false });
-defineProps<{ label: string; groups: MenuItem[][]; showLabel?: boolean }>();
+defineProps<{ label: string; groups: MenuItem[][] }>();
 const emit = defineEmits<{ close: [] }>();
 
 const menu = ref<HTMLElement>();
@@ -53,7 +53,6 @@ onMounted(() => buttons()[0]?.focus());
   <!-- A click anywhere else only closes the menu. -->
   <div class="veil" @click="emit('close')" />
   <div ref="menu" v-bind="$attrs" class="menu" role="menu" :aria-label="label" tabindex="-1" @keydown="onKeydown">
-    <p v-if="showLabel" class="menu-label">{{ label }}</p>
     <div v-for="(group, i) in groups" :key="i" class="menu-group" role="group">
       <button
         v-for="(item, j) in group"

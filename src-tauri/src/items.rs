@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
 /// Today's local calendar date, as stored in `show_on`.
@@ -563,10 +563,53 @@ pub fn set_closed(conn: &Connection, id: i64, closed_as: Option<ClosedAs>) -> Re
     })
 }
 
-pub fn delete(conn: &Connection, id: i64) -> Result<()> {
-    conn.execute("DELETE FROM items WHERE id = ?1", [id])
-        .map(|_| ())
-        .map_err(err)
+/// A deleted item, with every column it had, so undoing brings back all of it.
+pub struct Deleted(Vec<(String, Value)>);
+
+/// Deletes an item for good, unless what this returns is given to `restore`.
+pub fn delete(conn: &Connection, id: i64) -> Result<Option<Deleted>> {
+    arranged(conn, || {
+        let mut stmt = conn
+            .prepare("SELECT * FROM items WHERE id = ?1")
+            .map_err(err)?;
+        let columns: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+        let deleted = stmt
+            .query_row([id], |row| {
+                let values = columns.iter().enumerate();
+                values
+                    .map(|(i, name)| Ok((name.clone(), row.get(i)?)))
+                    .collect::<rusqlite::Result<_>>()
+            })
+            .optional()
+            .map_err(err)?;
+        conn.execute("DELETE FROM items WHERE id = ?1", [id])
+            .map_err(err)?;
+        Ok(deleted.map(Deleted))
+    })
+}
+
+/// Puts a deleted item back as it was, in the same place on Today.
+pub fn restore(conn: &Connection, deleted: &Deleted) -> Result<Item> {
+    let (names, mut values): (Vec<_>, Vec<_>) = deleted.0.iter().cloned().unzip();
+    if let Some(list) = names.iter().position(|name| name == "list_id") {
+        // Its list may have been deleted since, which leaves items without one.
+        values[list] = conn
+            .query_row("SELECT id FROM lists WHERE id = ?1", [&values[list]], |r| {
+                r.get(0)
+            })
+            .optional()
+            .map_err(err)?
+            .unwrap_or(Value::Null);
+    }
+    arranged(conn, || {
+        let marks = vec!["?"; names.len()].join(", ");
+        conn.execute(
+            &format!("INSERT INTO items ({}) VALUES ({marks})", names.join(", ")),
+            params_from_iter(values),
+        )
+        .map_err(err)?;
+        get(conn, conn.last_insert_rowid())
+    })
 }
 
 #[cfg(test)]
@@ -1163,6 +1206,59 @@ mod tests {
             ..edit(&item)
         };
         assert_eq!(update(&conn, item.id, undated).unwrap().alarm_time, None);
+    }
+
+    #[test]
+    fn undoing_a_delete_brings_back_everything() {
+        let conn = tracked();
+        let list = crate::sidebar::create_list(&conn, "Ideas").unwrap();
+        let a = create(&conn, "a", View::Today).unwrap();
+        let full = create(&conn, "full", View::Today).unwrap();
+        create(&conn, "c", View::Today).unwrap();
+        let edited = ItemEdit {
+            notes: "- one\n- two".into(),
+            alarm_time: Some("15:00".into()),
+            due_on: Some(day(&conn, "+3 days")),
+            waiting: true,
+            waiting_on: Some("a reply".into()),
+            list_id: Some(list),
+            pr_link: Some("https://example.com/pull/1".into()),
+            ..edit(&full)
+        };
+        update(&conn, full.id, edited).unwrap();
+        let row = |id: i64| -> Vec<Value> {
+            conn.query_row("SELECT * FROM items WHERE id = ?1", [id], |r| {
+                (0..r.as_ref().column_count()).map(|i| r.get(i)).collect()
+            })
+            .unwrap()
+        };
+        let undo = |id| {
+            let before = row(id);
+            let deleted = delete(&conn, id).unwrap().unwrap();
+            assert!(get(&conn, id).is_err());
+            assert_eq!(restore(&conn, &deleted).unwrap().id, id);
+            assert_eq!(row(id), before);
+        };
+        undo(full.id);
+        assert_eq!(titles(&conn, View::Today), ["a", "full", "c"]);
+        set_pr(&conn, full.id, PrState::Open).unwrap();
+        undo(full.id);
+        assert_eq!(titles(&conn, View::Review), ["full"]);
+        set_closed(&conn, a.id, Some(ClosedAs::NotPlanned)).unwrap();
+        undo(a.id);
+
+        // The last one on Today keeps its place, even with something new after it.
+        let last = create(&conn, "last", View::Today).unwrap();
+        let deleted = delete(&conn, last.id).unwrap().unwrap();
+        create(&conn, "new", View::Today).unwrap();
+        restore(&conn, &deleted).unwrap();
+        assert_eq!(titles(&conn, View::Today)[..3], ["c", "last", "new"]);
+
+        // Without its list, it comes back outside of it.
+        let deleted = delete(&conn, full.id).unwrap().unwrap();
+        crate::sidebar::delete_list(&conn, list).unwrap();
+        assert_eq!(restore(&conn, &deleted).unwrap().list_id, None);
+        assert!(delete(&conn, 999).unwrap().is_none());
     }
 
     #[test]

@@ -337,7 +337,7 @@ async function saveNew(item: NewItem, edit: ItemEdit): Promise<Item | null> {
     if (open) selected.value!.id = id;
   };
   if (!edit.title) {
-    if (item.id) await api.remove(item.id);
+    if (item.id) await api.remove(item.id, false);
     setId(0);
     return null;
   }
@@ -380,11 +380,40 @@ function close(id: number, closedAs: ClosedAs | null) {
   });
 }
 
-function remove(id: number) {
+/** The title of the item just deleted, while the line to undo it shows. */
+const deleted = ref<string | null>(null);
+let deletedTimer = 0;
+
+/** Deletes right away, because it can be undone. The next item is selected in its place. */
+function remove(item: Item) {
   run(async () => {
-    await api.remove(id);
-    if (selected.value?.id === id) selected.value = null;
+    const place = items.value.findIndex((i) => i.id === item.id);
+    await api.remove(item.id, true);
+    const wasOpen = selected.value?.id === item.id;
+    if (wasOpen) {
+      selected.value = null;
+      // The line to undo it is under the list.
+      expanded.value = false;
+    }
+    if (movedItem.value?.id === item.id) movedItem.value = null;
     await load();
+    const left = items.value;
+    if (wasOpen && !selected.value && place >= 0) await select(left[Math.min(place, left.length - 1)]);
+    deleted.value = item.title;
+    window.clearTimeout(deletedTimer);
+    deletedTimer = window.setTimeout(() => (deleted.value = null), 8000);
+  });
+}
+
+/** Works after the line is gone too, one item at a time, until Jot quits. */
+function undoRemove() {
+  deleted.value = null;
+  run(async () => {
+    const item = await api.undoDelete();
+    if (!item) return;
+    await load();
+    const listed = settingsOpen.value ? undefined : items.value.find((i) => i.id === item.id);
+    await (listed ? select(listed) : follow(item));
   });
 }
 
@@ -452,7 +481,7 @@ let justDragged = false;
 
 function startDrag(e: PointerEvent, item: Item) {
   if (view.value !== "today" || isCrossedOff(item) || e.button !== 0) return;
-  if ((e.target as HTMLElement).matches("input")) return;
+  if ((e.target as HTMLElement).closest("input, .row-trash")) return;
   dragRow(e, {
     onDrag(to) {
       drag.value = to && { ...to, item };
@@ -549,6 +578,12 @@ function onKeydown(e: KeyboardEvent) {
     addNew();
     return;
   }
+  // In a text field, it undoes typing instead.
+  if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "z" && !typing) {
+    e.preventDefault();
+    undoRemove();
+    return;
+  }
   if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key === ",") {
     e.preventDefault();
     toggleSettings();
@@ -595,6 +630,11 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === "ArrowDown" || e.key === "ArrowUp") {
     e.preventDefault();
     step(e.key === "ArrowDown" ? 1 : -1);
+    return;
+  }
+  if (item?.id && (e.key === "Backspace" || e.key === "Delete")) {
+    e.preventDefault();
+    remove(item);
     return;
   }
   if (!item?.id || item.status === "done") return;
@@ -660,6 +700,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   window.clearInterval(dayTimer);
+  window.clearTimeout(deletedTimer);
   window.removeEventListener("focus", refresh);
   window.removeEventListener("keydown", onKeydown);
   for (const listener of listeners) listener.then((stop) => stop());
@@ -809,6 +850,16 @@ onUnmounted(() => {
                   </template>
                 </span>
               </button>
+              <!-- The next row moves under the pointer, so a double click only counts once. -->
+              <button
+                type="button"
+                class="row-trash"
+                :aria-label="`Delete ${item.title}`"
+                title="Delete (⌫)"
+                @click="$event.detail < 2 && remove(item)"
+              >
+                <AppIcon name="trash" :size="18" :weight="2.2" />
+              </button>
             </li>
             <li
               v-if="drag && !group.label"
@@ -831,6 +882,10 @@ onUnmounted(() => {
           {{ inboxCount }} {{ inboxCount === 1 ? "item" : "items" }} in Inbox without a date
         </button>
       </div>
+      <p v-if="deleted !== null" class="toast" role="status">
+        <span class="name">Deleted “{{ deleted }}”</span>
+        <button type="button" title="Undo (⌘Z)" @click="undoRemove">Undo</button>
+      </p>
     </main>
 
     <ItemDetail
@@ -846,7 +901,7 @@ onUnmounted(() => {
       @save="(edit, moved) => save(shown!.id, edit, moved)"
       @close="(closedAs) => close(shown!.id, closedAs)"
       @pr="(step) => setPr(shown!, step)"
-      @remove="remove(shown!.id)"
+      @remove="remove(shown!)"
       @toggle-expanded="setExpanded(!expanded)"
     />
     <p v-else class="detail empty">

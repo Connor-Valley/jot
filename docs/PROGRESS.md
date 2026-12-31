@@ -20,6 +20,7 @@
 - [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture, draggable dividers, the window reopens where it was (tag `redesign-3`)
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Built, waiting for Connor to try it
+- [ ] Quick delete with undo: a key or a trash icon, no confirm. Built, waiting for Connor to try it
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
@@ -40,6 +41,9 @@
 - Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
 - An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The list button puts it in a list or makes a new one. The mockup's profile name is left out until profiles exist.
 - An item is in one list at most (`list_id`). It stays out of Inbox but can be on Today, in Later (with a date) or in Waiting at the same time, with its list's name on it. A list replaces the `later` flag, so `L` on a list item means "Back to list".
+- `Delete` (Backspace) or the trash icon on a row deletes an item without asking, and the "..." menu's Delete does too. A line under the list offers Undo for 8 seconds. `Cmd+Z` outside a text field undoes deletes one at a time, latest first, until Jot quits.
+- Undo needs no table: the app keeps each deleted row, with every column, in memory (`Trash` in `lib.rs`), and `restore` in `items.rs` puts it back. New columns come along by themselves. Erasing all the text of a new item isn't something to undo.
+- Deleting a list in Settings still asks first, and can't be undone.
 - PR tracking is a row in the `extras` table, off at first. While it's on, the `sidebar` command includes In review, and that's how the frontend knows. Switching it on always shows In review again.
 - `P` marks a task PR open (`pr_state` `open`) and puts the cursor in the link field. It's crossed off under "Completed today", then only in In review and the digest, not in Inbox, Waiting, Later or its list. Its alarm doesn't ring and a due date doesn't bring it back. The status stays `open`, and `completed_at` holds when it was crossed off.
 - `P` again means changes requested: back on Today as of today, at the end, with waiting and the alarm cleared. `Cmd+Enter` or Merged completes it, labelled "PR merged". Unticking it under "Completed today" undoes PR open and puts it back in its place. `T`, `M`, `L`, `D` and `W` do nothing in review, and Jot says so.
@@ -76,7 +80,7 @@
 - Closing a window only hides it, so the hotkey and menu bar icon keep working. `Cmd+Q` quits.
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. A fix would probably need an NSPanel, which means a new dependency.
 - A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
-- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link (or the PR's button) reaching the browser, opening Jot from Applications, and the window reopening after `Cmd+Q` or on a second screen.
+- Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link (or the PR's button) reaching the browser, `Cmd+Z` from a real keyboard, opening Jot from Applications, and the window reopening after `Cmd+Q` or on a second screen.
 - A date and "later" replace each other. Undated notes show only in Notes, not Inbox, because they can't be completed.
 - The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.

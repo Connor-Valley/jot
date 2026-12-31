@@ -341,6 +341,7 @@ nav button:focus-visible {
 }
 
 main {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -433,6 +434,7 @@ ul {
 }
 
 li {
+  position: relative;
   display: flex;
   align-items: center;
   min-height: 50px;
@@ -470,6 +472,64 @@ li.drop-line {
   padding: 0;
   background: var(--accent);
   pointer-events: none;
+}
+
+/* Over the end of the row, so the text keeps its place. */
+li .row-trash {
+  position: absolute;
+  top: calc(50% - 17px);
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--card);
+  border-radius: 12px;
+  opacity: 0;
+}
+
+li:hover .row-trash,
+.row-trash:focus-visible {
+  opacity: 1;
+}
+
+li.crossed-off .row-trash {
+  background: var(--bg);
+}
+
+li .row-trash:hover {
+  color: var(--danger);
+}
+
+/* Floats, so the rows don't move under the pointer. */
+.toast {
+  position: absolute;
+  bottom: 20px;
+  left: 50%;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 6px 6px 6px 18px;
+  font-weight: 700;
+  color: var(--on-dock);
+  background: var(--dock);
+  border-radius: 24px;
+  transform: translateX(-50%);
+}
+
+.toast button {
+  flex: none;
+  height: 34px;
+  padding: 0 15px;
+  font-weight: 800;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 17px;
 }
 
 li.blank {
@@ -959,11 +1019,6 @@ input.switch[type="checkbox"]:checked::before {
 
 .menu [aria-checked="true"] span::before {
   content: "✓";
-}
-
-.menu-label {
-  padding: 5px 12px 7px;
-  font-weight: 800;
 }
 
 .menu-group + .menu-group {
