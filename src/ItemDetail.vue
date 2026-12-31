@@ -3,6 +3,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { computed, nextTick, reactive, ref, watch } from "vue";
 import AppIcon from "./AppIcon.vue";
 import {
+  closedAtLabel,
   dateIn,
   dayLabel,
   prSinceLabel,
@@ -290,13 +291,10 @@ function setAlarm(time: string) {
 /** The day it's on a list, the same way as `listDay` for a saved item. */
 const day = computed(() => [draft.showOn, draft.dueOn].filter(Boolean).sort()[0] ?? "");
 
-/** Where the item is now, in a word or two under its title. */
+/** Where the item is now, or when it was finished, under its title. */
 const where = computed(() => {
   const { item } = props;
-  if (item.status === "done") {
-    if (item.closedAs === "notPlanned") return "Not planned";
-    return props.prTracking && item.prState === "merged" ? "PR merged" : "Completed";
-  }
+  if (item.status === "done") return closedAtLabel(item, props.prTracking);
   if (item.inReview) return "In review";
   if (isToday.value) return "Today";
   if (draft.later) return "Later";
@@ -415,7 +413,11 @@ defineExpose({
 </script>
 
 <template>
-  <section class="detail" aria-label="Item details">
+  <section
+    class="detail"
+    :class="{ finished: item.status === 'done', 'not-planned': item.closedAs === 'notPlanned' }"
+    aria-label="Item details"
+  >
     <button v-if="expanded" type="button" class="pill back" @click="emit('toggleExpanded')">
       <AppIcon name="back" :weight="3" /> Back to tasks <kbd>⇧⌘F</kbd>
     </button>
@@ -442,6 +444,7 @@ defineExpose({
         :aria-expanded="menu === 'when' && underDay"
         @click="toggleWhen(true)"
       >
+        <span v-if="item.status === 'done'" class="closed-mark"><AppIcon name="check" :size="12" :weight="4" /></span>
         {{ where }}
       </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>

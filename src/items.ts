@@ -213,6 +213,25 @@ export const sinceLabel = (item: Item) =>
     ? `On your list since ${dayInText(item.showOn)}`
     : "";
 
+/** How and which day a finished item was finished, such as "Completed yesterday". */
+export function closedLabel(item: Item, prTracking: boolean): string {
+  const how =
+    item.closedAs === "notPlanned"
+      ? "Marked not planned"
+      : prTracking && item.prState === "merged"
+        ? "PR merged"
+        : "Completed";
+  return item.completedAt ? `${how} ${dayInText(localDate(new Date(item.completedAt)))}` : how;
+}
+
+/** The same with the time, such as "Completed today at 4:12 PM". */
+export function closedAtLabel(item: Item, prTracking: boolean): string {
+  const label = closedLabel(item, prTracking);
+  if (!item.completedAt) return label;
+  const at = new Date(item.completedAt);
+  return `${label} at ${timeLabel(`${at.getHours()}:${at.getMinutes()}`)}`;
+}
+
 /** How long the PR of an item in review has been open. */
 export function prSinceLabel(item: Item): string {
   const day = localDate(new Date(item.completedAt!));

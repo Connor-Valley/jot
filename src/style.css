@@ -504,7 +504,7 @@ li:hover .row-trash,
   opacity: 1;
 }
 
-li.crossed-off .row-trash {
+li.compact .row-trash {
   background: var(--bg);
 }
 
@@ -576,17 +576,18 @@ li button {
   color: var(--muted);
 }
 
-li.crossed-off {
+li.compact {
   min-height: 36px;
   margin: 0;
   background: none;
 }
 
-.crossed-off button {
+.compact button {
   padding-block: 4px;
 }
 
-.crossed-off .item-title {
+.crossed-off .item-title,
+.finished .title textarea {
   color: var(--muted);
   text-decoration: line-through;
 }
@@ -824,11 +825,29 @@ input.switch[type="checkbox"]:checked::before {
 }
 
 .where .day {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   margin: -3px -8px;
   padding: 3px 8px;
   font-weight: 800;
   color: var(--text);
   border-radius: 12px;
+}
+
+.closed-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: 6px;
+}
+
+.not-planned .closed-mark {
+  color: var(--card);
+  background: var(--muted);
 }
 
 .where .day:hover,

@@ -10,6 +10,7 @@ import ItemDetail from "./ItemDetail.vue";
 import {
   api,
   blankItem,
+  closedLabel,
   dateIn,
   dayLabel,
   dueLabel,
@@ -135,9 +136,13 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
     if (item.listId) parts.push({ text: viewName(listView(item.listId)) });
     return parts;
   }
-  if (prTracking.value && item.prState === "merged") parts.push({ text: "PR merged" });
   if (prTracking.value && item.prState === "changesRequested") parts.push({ text: "Changes requested" });
-  if (item.closedAs === "notPlanned") parts.push({ text: "Not planned" });
+  if (item.status === "done") {
+    // On Today they're under "Completed today", so only the other ways need a word.
+    if (view.value !== "today") parts.push({ text: closedLabel(item, prTracking.value) });
+    else if (item.closedAs === "notPlanned") parts.push({ text: "Not planned" });
+    else if (prTracking.value && item.prState === "merged") parts.push({ text: "PR merged" });
+  }
   if (item.waiting) parts.push({ text: `Waiting${item.waitingOn ? ` on ${item.waitingOn}` : ""}` });
   if (item.alarmTime && item.showOn! >= dateIn(0)) parts.push({ text: `Alarm ${timeLabel(item.alarmTime)}` });
   if (item.dueOn && item.status === "open") parts.push({ text: dueLabel(item), pastDue: item.pastDue });
@@ -145,7 +150,7 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
     const since = sinceLabel(item);
     if (since) parts.push({ text: since });
   } else if (isOnToday(item)) parts.push({ text: "On Today" });
-  else if (item.showOn && view.value !== "later") parts.push({ text: dayLabel(item.showOn) });
+  else if (item.showOn && item.status === "open" && view.value !== "later") parts.push({ text: dayLabel(item.showOn) });
   if (item.listId && view.value !== listView(item.listId)) {
     parts.push({ text: viewName(listView(item.listId)) });
   }
@@ -826,7 +831,8 @@ onUnmounted(() => {
               :key="item.id"
               :class="{
                 selected: item.id === selected?.id,
-                'crossed-off': view === 'today' && isCrossedOff(item),
+                'crossed-off': isCrossedOff(item) && (view === 'today' || item.status === 'done'),
+                compact: view === 'today' && isCrossedOff(item),
                 'not-planned': item.closedAs === 'notPlanned',
                 dragging: item.id === drag?.item.id,
               }"

@@ -21,6 +21,7 @@
 - [x] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture, draggable dividers, the window reopens where it was (tag `redesign-3`)
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Built, waiting for Connor to try it
 - [ ] Quick delete with undo: a key or a trash icon, no confirm. Built, waiting for Connor to try it
+- [ ] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Built, waiting for Connor to try it
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
@@ -38,6 +39,7 @@
 - With nothing selected, the right side is a blank item for the view, the same page New opens. It doesn't take the keyboard, and clicking into it starts the item. On the digest it adds to Today without leaving the digest. Done, In review and Settings show a message instead.
 - A blank item is only in the editor (id 0 in `App.vue`) until it has a title or notes. From then on it saves as you type. Erasing all of it removes it again, and `Escape` drops a blank one. Notes without a title get the title "New item".
 - `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
+- A finished item is crossed off everywhere. In Done its row says which day ("Completed yesterday"), and the open item says the time too, from `completed_at`. Reopening clears that time.
 - Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
 - An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The list button puts it in a list or makes a new one. The mockup's profile name is left out until profiles exist.
 - An item is in one list at most (`list_id`). It stays out of Inbox but can be on Today, in Later (with a date) or in Waiting at the same time, with its list's name on it. A list replaces the `later` flag, so `L` on a list item means "Back to list".
