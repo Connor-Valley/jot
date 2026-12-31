@@ -18,6 +18,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_items.sql"),
     include_str!("../migrations/0002_alarm_time.sql"),
     include_str!("../migrations/0003_due_and_position.sql"),
+    include_str!("../migrations/0004_closed_as.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
@@ -120,6 +121,42 @@ mod tests {
         assert_eq!(rows(&conn), before);
         assert_eq!(before.len(), 2);
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
+    }
+
+    #[test]
+    fn items_finished_before_not_planned_existed_count_as_completed() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..3] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items (title, status, completed_at, updated_at)
+             VALUES ('done', 'done', 'then', 'then'), ('open', 'open', NULL, 'then');",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let mut stmt = conn
+            .prepare("SELECT title, closed_as, completed_at, updated_at FROM items ORDER BY id")
+            .unwrap();
+        let rows: Vec<(String, Option<String>, Option<String>, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let then = || "then".to_string();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "done".into(),
+                    Some("completed".into()),
+                    Some(then()),
+                    then()
+                ),
+                ("open".into(), None, None, then())
+            ]
+        );
     }
 
     #[test]

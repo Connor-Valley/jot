@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import ItemDetail from "./ItemDetail.vue";
 import {
   api,
+  blankItem,
   dateIn,
   dayLabel,
   dueLabel,
@@ -12,6 +13,7 @@ import {
   sinceLabel,
   timeLabel,
   VIEWS,
+  type ClosedAs,
   type Item,
   type ItemEdit,
   type Reschedule,
@@ -22,7 +24,6 @@ const view = ref<View>("today");
 const items = ref<Item[]>([]);
 const counts = ref<Partial<Record<View, number>>>({});
 const selected = ref<Item | null>(null);
-const newTitle = ref("");
 const error = ref("");
 const notice = ref("");
 /** The item a shortcut just moved out of the view, so it can be followed. */
@@ -31,6 +32,20 @@ const loaded = ref(false);
 /** Whether the selected item fills the window, with the sidebar and list hidden. */
 const expanded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
+
+/** The latest item from the New button. Its id is 0 until there's text to save. */
+interface NewItem {
+  id: number;
+  key: string;
+  view: View;
+}
+const newItem = ref<NewItem>({ id: 0, key: "new-0", view: "today" });
+/** Whether the open item is blank, so it's only in the editor so far. */
+const isBlank = computed(() => selected.value?.id === 0);
+/** Stays the same when a new item gets its id, so typing isn't interrupted. */
+const detailKey = computed(() =>
+  selected.value?.id === newItem.value.id ? newItem.value.key : selected.value?.id,
+);
 
 const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
 
@@ -111,34 +126,54 @@ async function follow(item: Item) {
   await select(items.value.find((i) => i.id === item.id));
 }
 
-function add() {
-  const title = newTitle.value.trim();
-  const target = view.value;
-  if (!title) return;
-  newTitle.value = "";
-  run(async () => {
-    try {
-      const item = await api.create(title, target);
-      if (target === view.value) {
-        selected.value = item;
-        // Straight on to the notes, to add context.
-        await nextTick();
-        detail.value?.focusNotes();
-      }
-    } catch (e) {
-      newTitle.value ||= title;
-      throw e;
-    }
-    await load();
-  });
+let newItems = 0;
+async function addNew() {
+  if (!isBlank.value) {
+    // Nothing is added to Done, and the digest is mostly about today.
+    const target = view.value === "done" ? "inbox" : view.value === "digest" ? "today" : view.value;
+    show(target);
+    movedItem.value = null;
+    newItem.value = { id: 0, key: `new-${++newItems}`, view: target };
+    selected.value = blankItem(target);
+    await nextTick();
+    document.querySelector("li.selected")?.scrollIntoView({ block: "nearest" });
+  }
+  detail.value?.focusTitle();
+}
+
+/** Saves a new item. It's in the database only while it has text, so a blank one leaves nothing. */
+async function saveNew(item: NewItem, edit: ItemEdit): Promise<Item | null> {
+  const setId = (id: number) => {
+    const open = selected.value?.id === item.id && newItem.value.key === item.key;
+    item.id = id;
+    // Changed in place, so the editor keeps what's being typed.
+    if (open) selected.value!.id = id;
+  };
+  if (!edit.title) {
+    if (item.id) await api.remove(item.id);
+    setId(0);
+    return null;
+  }
+  if (!item.id) setId((await api.create(edit.title, item.view)).id);
+  return api.update(item.id, edit);
 }
 
 let latestSave = 0;
 function save(id: number, edit: ItemEdit, moved: boolean) {
   const thisSave = ++latestSave;
   const from = view.value;
+  const added = id === newItem.value.id ? newItem.value : null;
   run(async () => {
-    const item = await api.update(id, edit);
+    const before = added?.id;
+    const item = added ? await saveNew(added, edit) : await api.update(id, edit);
+    if (!item) {
+      if (before) await load();
+      return;
+    }
+    if (added) {
+      id = item.id;
+      moved ||= !before;
+    }
     // A newer edit is already queued, so don't put older values back in the editor.
     if (thisSave === latestSave && selected.value?.id === id) selected.value = item;
     if (moved) {
@@ -150,9 +185,9 @@ function save(id: number, edit: ItemEdit, moved: boolean) {
   });
 }
 
-function setDone(id: number, done: boolean) {
+function close(id: number, closedAs: ClosedAs | null) {
   run(async () => {
-    const item = await api.setDone(id, done);
+    const item = await api.close(id, closedAs);
     if (selected.value?.id === id) selected.value = item;
     await load();
   });
@@ -201,7 +236,8 @@ function step(by: 1 | -1) {
 /** A due date keeps an item on Today, so putting it off seems to do nothing. */
 function explainStaying(item: Item) {
   if (!isOnToday(item) || !item.dueOn || item.dueOn > dateIn(0)) return;
-  if (!item.later && !(item.showOn && item.showOn > dateIn(0))) return;
+  const putOff = item.later || (item.showOn ? item.showOn > dateIn(0) : item.waiting);
+  if (!putOff) return;
   notice.value = `“${item.title}” stays on Today because of its due date.`;
 }
 
@@ -314,10 +350,13 @@ function toggleWaiting(item: Item) {
   if (item.waiting) return change(item.id, () => api.reschedule(item.id, "toggleWaiting"));
   // Stays selected, to say what it's waiting on.
   run(async () => {
+    const wasListed = items.value.some((i) => i.id === item.id);
     const updated = await api.reschedule(item.id, "toggleWaiting");
     const stillSelected = selected.value?.id === item.id;
     if (stillSelected) selected.value = updated;
     await load();
+    explainStaying(updated);
+    if (wasListed && !items.value.some((i) => i.id === item.id)) movedItem.value = updated;
     if (stillSelected) await detail.value?.editWaitingOn();
   });
 }
@@ -333,10 +372,14 @@ function onKeydown(e: KeyboardEvent) {
   const item = selected.value;
 
   if (e.key === "Enter" && e.metaKey) {
-    // The add field has its own item in progress.
-    if (!item || item.kind === "note" || target.closest("main form")) return;
+    if (!item?.id || item.kind === "note") return;
     e.preventDefault();
-    change(item.id, () => api.setDone(item.id, item.status === "open"));
+    change(item.id, () => api.close(item.id, item.status === "open" ? "completed" : null));
+    return;
+  }
+  if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "n") {
+    e.preventDefault();
+    addNew();
     return;
   }
   if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
@@ -353,6 +396,10 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key === "Escape" && isBlank.value) {
+    selected.value = null;
+    return;
+  }
   if (typing) {
     // Leaves the field, so the single-key shortcuts work again.
     if (e.key === "Escape") target.blur();
@@ -368,11 +415,12 @@ function onKeydown(e: KeyboardEvent) {
     step(e.key === "ArrowDown" ? 1 : -1);
     return;
   }
-  if (!item || item.status === "done") return;
+  if (!item?.id || item.status === "done") return;
 
   const key = e.key.toLowerCase();
   if (key in RESCHEDULE_KEYS) change(item.id, () => api.reschedule(item.id, RESCHEDULE_KEYS[key]));
   else if (key === "w") toggleWaiting(item);
+  else if (key === "x" && item.kind === "task") change(item.id, () => api.close(item.id, "notPlanned"));
   else if (key === "d") detail.value?.pickDate();
   else return;
   e.preventDefault();
@@ -444,15 +492,11 @@ onUnmounted(() => {
     </nav>
 
     <main>
-      <h1>{{ current.label }}</h1>
+      <div class="heading">
+        <h1>{{ current.label }}</h1>
+        <button type="button" @click="addNew">New <kbd>⌘N</kbd></button>
+      </div>
       <p v-if="view === 'digest'" class="date">{{ longDate() }}</p>
-      <form v-if="view !== 'done' && view !== 'digest'" @submit.prevent="add">
-        <input
-          v-model="newTitle"
-          :aria-label="`Add to ${current.label}`"
-          :placeholder="view === 'upcoming' ? 'Add for tomorrow' : `Add to ${current.label}`"
-        />
-      </form>
       <p v-if="notice" class="notice" role="status">
         {{ notice }} <button type="button" @click="notice = ''">Dismiss</button>
       </p>
@@ -463,7 +507,11 @@ onUnmounted(() => {
       <p v-if="error" class="error" role="alert">{{ error }}</p>
 
       <div class="list">
-        <p v-if="loaded && !openItems.length" class="empty">{{ current.empty }}</p>
+        <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ current.empty }}</p>
+        <!-- Where the new item will be: last on Today, first elsewhere. -->
+        <ul v-if="isBlank && view !== 'today'">
+          <li class="selected blank">New item</li>
+        </ul>
         <section v-for="group in groups" :key="group.label">
           <h2 v-if="group.label">{{ group.label }}</h2>
           <ul>
@@ -473,6 +521,7 @@ onUnmounted(() => {
               :class="{
                 selected: item.id === selected?.id,
                 'crossed-off': view === 'today' && item.status === 'done',
+                'not-planned': item.closedAs === 'notPlanned',
                 dragging: item.id === drag?.item.id,
               }"
               @pointerdown="startDrag($event, item)"
@@ -482,11 +531,12 @@ onUnmounted(() => {
                 type="checkbox"
                 :checked="item.status === 'done'"
                 :aria-label="`Complete ${item.title}`"
-                @change="setDone(item.id, ($event.target as HTMLInputElement).checked)"
+                @change="close(item.id, ($event.target as HTMLInputElement).checked ? 'completed' : null)"
               />
               <span v-else class="note-mark" aria-label="Note">–</span>
               <button type="button" @click="pick(item)">
                 <span class="item-title">{{ item.title }}</span>
+                <span v-if="item.closedAs === 'notPlanned'" class="meta">Not planned</span>
                 <span v-if="item.waiting" class="meta">
                   Waiting{{ item.waitingOn ? ` on ${item.waitingOn}` : "" }}
                 </span>
@@ -510,6 +560,9 @@ onUnmounted(() => {
               :style="{ top: `${drag.lineY}px` }"
             />
           </ul>
+          <ul v-if="isBlank && view === 'today' && !group.label">
+            <li class="selected blank">New item</li>
+          </ul>
         </section>
         <button
           v-if="view === 'digest' && counts.inbox"
@@ -525,11 +578,11 @@ onUnmounted(() => {
     <ItemDetail
       v-if="selected"
       ref="detail"
-      :key="selected.id"
+      :key="detailKey"
       :item="selected"
       :expanded="expanded"
       @save="(edit, moved) => save(selected!.id, edit, moved)"
-      @done="(done) => setDone(selected!.id, done)"
+      @close="(closedAs) => close(selected!.id, closedAs)"
       @remove="remove(selected!.id)"
       @toggle-expanded="setExpanded(!expanded)"
     />

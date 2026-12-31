@@ -10,7 +10,7 @@ use rusqlite::Connection;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::Db;
-use items::{Day, Item, ItemEdit, Reschedule, Result, View, ViewCounts};
+use items::{ClosedAs, Day, Item, ItemEdit, Reschedule, Result, View, ViewCounts};
 
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
@@ -53,8 +53,13 @@ fn move_today_item(db: State<'_, Db>, id: i64, before: Option<i64>) -> Result<()
 }
 
 #[tauri::command]
-fn set_item_done(app: AppHandle, db: State<'_, Db>, id: i64, done: bool) -> Result<Item> {
-    let item = items::set_done(&*lock(&db)?, id, done)?;
+fn close_item(
+    app: AppHandle,
+    db: State<'_, Db>,
+    id: i64,
+    closed_as: Option<ClosedAs>,
+) -> Result<Item> {
+    let item = items::set_closed(&*lock(&db)?, id, closed_as)?;
     tray::refresh(&app);
     Ok(item)
 }
@@ -122,7 +127,7 @@ pub fn run() {
             update_item,
             reschedule_item,
             move_today_item,
-            set_item_done,
+            close_item,
             delete_item,
             capture_item,
             hide_capture

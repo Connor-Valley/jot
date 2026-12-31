@@ -2,7 +2,7 @@
 
 **Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign step 1 is done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign step 1 is done and approved too. Step 2 is built and waiting for Connor to try it, so it isn't pushed yet. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -16,7 +16,7 @@
 - [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
 - [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 1. Rolling Today: no overdue, your own order, Completed today, optional due dates (tag `redesign-1`). Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons ← next
+- [ ] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Built, not tried by Connor yet ← next
 - [ ] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture
 - [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
@@ -31,10 +31,12 @@
 - Anything finished today shows under "Completed today", including items that weren't on Today. The counts leave those out.
 - Setting an alarm on a carried-over item puts it on today's date, because alarms ring on the `show_on` day.
 - Before a migration, Jot saves a copy such as `jot-backup-v2.db` next to the database (`db.rs`). If that fails, nothing is migrated.
-- In the plan but not in a build step: `W` taking an item out of Today. It still stays there for now, so fit it into step 2.
-- Typing in a view creates the item there: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type.
-- The item editor has plain fields for the date, waiting and later. It also has today/tomorrow buttons.
-- With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on. A line above the list says where it went, with a button to follow it. Changing the date, later, waiting or type in the editor instead switches to the item's new view and keeps it open.
+- Marking an item as waiting clears a `show_on` of today or earlier, and its alarm, so it leaves Today. A later day stays and brings it back, and `T` puts a waiting item on Today. A due date that has come keeps it there, and Jot says so. Items already waiting on Today before this change stay until they're moved.
+- New (`Cmd+N`) opens a blank item for the view: Today dates it today, Upcoming tomorrow, and Later, Waiting and Notes set their own flag or type. From Done it goes to Inbox, and from the digest to Today.
+- A blank item is only in the editor (id 0 in `App.vue`) until it has a title or notes. From then on it saves as you type. Erasing all of it removes it again, and `Escape` drops a blank one. Notes without a title get the title "New item".
+- `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
+- The item's buttons are in three rows: when, details, finishing. The date field shows only for days after tomorrow or after "Pick date", because the Today and Tomorrow buttons already say the rest.
+- With an item selected: `T` today, `M` tomorrow, `D` date, `L` later, `W` waiting, `X` not planned, `Cmd+Enter` complete or reopen. Up and Down move through the list, and `Escape` leaves a text field so the letters work again. An item that leaves the view hands the selection to the next one, except after `W`, which asks what it's waiting on. A line above the list says where it went, with a button to follow it. Changing the date, later, waiting or type in the editor instead switches to the item's new view and keeps it open.
 - The digest is its own screen, not a notification (Connor's change from the spec): missed due dates, the rest of today, anything else waiting, and how many Inbox items have no date. It opens at 9:00 (`DIGEST_TIME` in `src-tauri/src/reminders.rs`; configurable with the settings screen in milestone 7) unless Today is empty, and waits if quick capture is open. `Cmd+Shift+U` (`Cmd+Option+Shift+U` in dev builds; `DIGEST_KEY` in `src-tauri/src/capture.rs`) or "Show Digest Now" in the menu bar icon's right-click menu opens it at any time.
 - Only alarms send notifications. macOS hides those while Jot is in front, so Jot also shows the alarm above the list.
 - An alarm is a time on the item's `show_on` day (`alarm_time`), so it moves with the date. It's saved with the Set alarm button, not as you type.
@@ -43,7 +45,7 @@
 - The notes editor (`src/editor.ts`) only styles text, and nothing rewrites a note on open or save. Markdown symbols are hidden except where the cursor is, like Obsidian (Connor's choice). `- [ ]` shows a checkbox, and clicking it changes that one character. `Enter` continues a list without ever adding a blank line, `Shift+Enter` adds a line to the same item, `Escape` leaves.
 - `Tab` and `Shift+Tab` move a list item one level, along with everything inside it, and renumber. A list's first item can't be indented, because there's nothing to put it under. Wrapped lines start under the item's text; `editor.ts` measures that, since the font isn't monospaced.
 - A plain click on a link opens it (`http`, `https`, `mailto` and `www.` only). To edit one, click beside it or move in with the arrow keys. Pasting an address over selected text makes that text the link.
-- Enter in the main window's add bar opens the new item with the cursor in its notes. Quick capture doesn't do this.
+- Enter in an item's title goes on to its notes. In quick capture it saves.
 - Code blocks without a language are highlighted as JSON. JSON pasted outside a block is shown as code too, so no symbol inside it is hidden. Pasted Windows line endings become plain ones, as in any text field.
 - `Cmd+Shift+F` or the Expand button makes the open item fill Jot's window (not macOS full screen). `Escape` leaves the text first, then goes back. While expanded, moving or completing the item keeps it open, and the arrows don't change items.
 - Indented lines, `---` under a line, and HTML are left as plain text on purpose, so quick notes don't turn into code or headings.

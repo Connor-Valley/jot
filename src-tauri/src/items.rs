@@ -17,6 +17,8 @@ pub struct Item {
     notes: String,
     kind: String,
     status: String,
+    /// How it was finished, or nothing while it's open.
+    closed_as: Option<String>,
     show_on: Option<String>,
     alarm_time: Option<String>,
     due_on: Option<String>,
@@ -32,7 +34,7 @@ pub struct Item {
     completed_at: Option<String>,
 }
 
-/// Everything the editor can change. Completing goes through `set_done`.
+/// Everything the editor can change. Finishing goes through `set_closed`.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ItemEdit {
@@ -86,6 +88,24 @@ pub enum Reschedule {
     Tomorrow,
     Later,
     ToggleWaiting,
+}
+
+/// The ways to finish an item.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClosedAs {
+    Completed,
+    NotPlanned,
+}
+
+impl ClosedAs {
+    /// As stored in `closed_as`.
+    fn name(self) -> &'static str {
+        match self {
+            ClosedAs::Completed => "completed",
+            ClosedAs::NotPlanned => "notPlanned",
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq, Serialize)]
@@ -156,7 +176,7 @@ fn err(e: rusqlite::Error) -> String {
 
 fn select() -> String {
     format!(
-        "SELECT id, title, notes, kind, status, show_on, alarm_time, due_on, waiting, waiting_on,
+        "SELECT id, title, notes, kind, status, closed_as, show_on, alarm_time, due_on, waiting, waiting_on,
                 later, created_at, updated_at, completed_at, {LIST_DAY} AS list_day,
                 status = 'open' AND ifnull(due_on < {TODAY}, 0) AS past_due
          FROM items"
@@ -170,6 +190,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         notes: row.get("notes")?,
         kind: row.get("kind")?,
         status: row.get("status")?,
+        closed_as: row.get("closed_as")?,
         show_on: row.get("show_on")?,
         alarm_time: row.get("alarm_time")?,
         due_on: row.get("due_on")?,
@@ -393,6 +414,7 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
                     waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11,
                     status = CASE WHEN ?9 THEN 'open' ELSE status END,
                     completed_at = CASE WHEN ?9 THEN NULL ELSE completed_at END,
+                    closed_as = CASE WHEN ?9 THEN NULL ELSE closed_as END,
                     updated_at = {NOW}
              WHERE id = ?1"
             ),
@@ -421,7 +443,12 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
         Reschedule::Today => format!("show_on = min(ifnull(show_on, {TODAY}), {TODAY}), later = 0"),
         Reschedule::Tomorrow => "show_on = date('now', 'localtime', '+1 day'), later = 0".into(),
         Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = 1".into(),
-        Reschedule::ToggleWaiting => "waiting = NOT waiting".into(),
+        // Waiting takes it off Today. A later day stays, to bring it back.
+        Reschedule::ToggleWaiting => format!(
+            "alarm_time = CASE WHEN NOT waiting AND show_on <= {TODAY} THEN NULL ELSE alarm_time END,
+             show_on = CASE WHEN NOT waiting AND show_on <= {TODAY} THEN NULL ELSE show_on END,
+             waiting = NOT waiting"
+        ),
     };
     arranged(conn, || {
         conn.execute(
@@ -433,23 +460,25 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
     })
 }
 
-pub fn set_done(conn: &Connection, id: i64, done: bool) -> Result<Item> {
+/// Finishes an item, or reopens it with `None`.
+pub fn set_closed(conn: &Connection, id: i64, closed_as: Option<ClosedAs>) -> Result<Item> {
     if get(conn, id)?.kind == "note" {
-        return Err("Notes can't be completed.".into());
+        return Err("Notes can't be finished.".into());
     }
     arranged(conn, || {
         // One finished on an earlier day starts over on Today's list when reopened.
         conn.execute(
             &format!(
                 "UPDATE items SET show_on = CASE
-                        WHEN NOT ?2 AND date(completed_at, 'localtime') < {TODAY}
+                        WHEN ?2 IS NULL AND date(completed_at, 'localtime') < {TODAY}
                         AND show_on < {TODAY} THEN {TODAY} ELSE show_on END,
-                    status = CASE WHEN ?2 THEN 'done' ELSE 'open' END,
-                    completed_at = CASE WHEN ?2 THEN {NOW} END,
+                    status = CASE WHEN ?2 IS NULL THEN 'open' ELSE 'done' END,
+                    completed_at = CASE WHEN ?2 IS NOT NULL THEN {NOW} END,
+                    closed_as = ?2,
                     updated_at = {NOW}
              WHERE id = ?1"
             ),
-            params![id, done],
+            params![id, closed_as.map(ClosedAs::name)],
         )
         .map_err(err)?;
         get(conn, id)
@@ -490,6 +519,10 @@ mod tests {
             waiting_on: item.waiting_on.clone(),
             later: item.later,
         }
+    }
+
+    fn set_done(conn: &Connection, id: i64, done: bool) -> Result<Item> {
+        set_closed(conn, id, done.then_some(ClosedAs::Completed))
     }
 
     fn titles(conn: &Connection, view: View) -> Vec<String> {
@@ -704,9 +737,10 @@ mod tests {
     fn digest_lists_missed_due_dates_then_today_then_waiting() {
         let conn = db();
         let wait = |item: Item| reschedule(&conn, item.id, Reschedule::ToggleWaiting).unwrap();
+        let back_today = |item: Item| reschedule(&conn, item.id, Reschedule::Today).unwrap();
         wait(dated(&conn, "waiting", None, None));
         wait(dated(&conn, "waiting later", Some("+3 days"), None));
-        wait(dated(&conn, "today and waiting", Some("+0 days"), None));
+        back_today(wait(dated(&conn, "today and waiting", None, None)));
         dated(&conn, "today", Some("+0 days"), None);
         dated(&conn, "carried over", Some("-1 day"), None);
         dated(&conn, "missed", Some("+0 days"), Some("-1 day"));
@@ -747,6 +781,62 @@ mod tests {
     }
 
     #[test]
+    fn not_planned_items_are_finished_but_told_apart() {
+        let conn = db();
+        let a = create(&conn, "a", View::Today).unwrap();
+        let b = create(&conn, "b", View::Today).unwrap();
+        assert_eq!(a.closed_as, None);
+        let a = set_closed(&conn, a.id, Some(ClosedAs::NotPlanned)).unwrap();
+        assert_eq!(a.closed_as.as_deref(), Some("notPlanned"));
+        assert!(a.status == "done" && a.completed_at.is_some());
+        let b = set_done(&conn, b.id, true).unwrap();
+        assert_eq!(b.closed_as.as_deref(), Some("completed"));
+        assert_eq!(counts(&conn).unwrap().today, 0);
+        assert_eq!(list(&conn, View::Done).unwrap().len(), 2);
+        assert_eq!(list(&conn, View::Today).unwrap().len(), 2);
+
+        // Editing keeps the label, and reopening clears it.
+        let a = update(&conn, a.id, edit(&a)).unwrap();
+        assert_eq!(a.closed_as.as_deref(), Some("notPlanned"));
+        let a = set_closed(&conn, a.id, None).unwrap();
+        assert!(a.status == "open" && a.closed_as.is_none() && a.completed_at.is_none());
+        assert_eq!(counts(&conn).unwrap().today, 1);
+
+        let note = create(&conn, "note", View::Notes).unwrap();
+        assert!(set_closed(&conn, note.id, Some(ClosedAs::NotPlanned)).is_err());
+    }
+
+    #[test]
+    fn waiting_takes_an_item_off_today_until_it_gets_a_day() {
+        let conn = db();
+        let to = |id, change| reschedule(&conn, id, change).unwrap();
+        for since in ["+0 days", "-3 days"] {
+            let item = dated(&conn, "x", Some(since), None);
+            let with_alarm = ItemEdit {
+                alarm_time: Some("15:00".into()),
+                ..edit(&item)
+            };
+            update(&conn, item.id, with_alarm).unwrap();
+            let item = to(item.id, Reschedule::ToggleWaiting);
+            assert!(item.waiting && item.show_on.is_none() && item.alarm_time.is_none());
+            assert!(titles(&conn, View::Today).is_empty());
+            assert_eq!(titles(&conn, View::Waiting), ["x"]);
+
+            // Given a day, it comes back and is still waiting.
+            assert!(to(item.id, Reschedule::Today).waiting);
+            assert_eq!(titles(&conn, View::Today), ["x"]);
+            // No longer waiting, it stays where it is.
+            assert!(to(item.id, Reschedule::ToggleWaiting).show_on.is_some());
+            delete(&conn, item.id).unwrap();
+        }
+
+        // A due date still counts.
+        let due = dated(&conn, "due", Some("+0 days"), Some("+0 days"));
+        to(due.id, Reschedule::ToggleWaiting);
+        assert_eq!(titles(&conn, View::Today), ["due"]);
+    }
+
+    #[test]
     fn a_done_task_turned_into_a_note_reopens() {
         let conn = db();
         let item = create(&conn, "x", View::Inbox).unwrap();
@@ -761,6 +851,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(note.status, "open");
+        assert_eq!(note.closed_as, None);
         assert!(titles(&conn, View::Done).is_empty());
         assert!(set_done(&conn, note.id, true).is_err());
     }

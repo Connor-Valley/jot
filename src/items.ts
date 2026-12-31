@@ -4,6 +4,8 @@ export type View = "digest" | "inbox" | "today" | "upcoming" | "waiting" | "late
 /** The days quick capture can pick. */
 export type Day = "today" | "tomorrow";
 export type Kind = "task" | "note";
+/** The ways to finish an item. */
+export type ClosedAs = "completed" | "notPlanned";
 
 export interface Item {
   id: number;
@@ -11,6 +13,8 @@ export interface Item {
   notes: string;
   kind: Kind;
   status: "open" | "done";
+  /** How it was finished, or null while it's open. */
+  closedAs: ClosedAs | null;
   /** Local date, YYYY-MM-DD. */
   showOn: string | null;
   /** Local time, HH:MM, on the `showOn` day. */
@@ -44,7 +48,7 @@ export const VIEWS: { id: View; label: string; empty: string }[] = [
   { id: "waiting", label: "Waiting", empty: "Not waiting on anything." },
   { id: "later", label: "Later", empty: "Nothing put off for later." },
   { id: "notes", label: "Notes", empty: "No notes yet." },
-  { id: "done", label: "Done", empty: "Nothing completed yet." },
+  { id: "done", label: "Done", empty: "Nothing finished yet." },
 ];
 
 export const api = {
@@ -60,7 +64,8 @@ export const api = {
   /** Puts an item on Today just above another, or at the end. */
   moveToday: (id: number, before: number | null) =>
     invoke<void>("move_today_item", { id, before }),
-  setDone: (id: number, done: boolean) => invoke<Item>("set_item_done", { id, done }),
+  /** Finishes an item, or reopens it with null. */
+  close: (id: number, closedAs: ClosedAs | null) => invoke<Item>("close_item", { id, closedAs }),
   remove: (id: number) => invoke<void>("delete_item", { id }),
 };
 
@@ -70,6 +75,30 @@ export function dateIn(n: number): string {
   const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + n);
   const pad = (part: number) => String(part).padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** An item that isn't saved yet, filled in the way `create_item` would for the view. */
+export function blankItem(view: View): Item {
+  const showOn = view === "today" ? dateIn(0) : view === "upcoming" ? dateIn(1) : null;
+  return {
+    id: 0,
+    title: "",
+    notes: "",
+    kind: view === "notes" ? "note" : "task",
+    status: "open",
+    closedAs: null,
+    showOn,
+    alarmTime: null,
+    dueOn: null,
+    listDay: showOn,
+    pastDue: false,
+    waiting: view === "waiting",
+    waitingOn: null,
+    later: view === "later",
+    createdAt: "",
+    updatedAt: "",
+    completedAt: null,
+  };
 }
 
 export const isOnToday = (item: Item) =>
