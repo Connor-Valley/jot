@@ -50,6 +50,7 @@ const settingsOpen = ref(false);
 const newList = ref<string | null>(null);
 const newListInput = ref<HTMLInputElement>();
 const columns = useColumns();
+const { collapsed } = columns;
 
 /** The latest new item. Its id is 0 until there's text to save. */
 interface NewItem {
@@ -261,7 +262,12 @@ function createList(name: string) {
   });
 }
 
+/** A list's mark when there's only room for icons. Can be an emoji. */
+const initial = (name: string) => [...name.trim()][0]?.toUpperCase();
+
 async function startNewList() {
+  // There has to be room to type its name.
+  collapsed.value = false;
   newList.value = "";
   await nextTick();
   newListInput.value?.focus();
@@ -500,6 +506,12 @@ function onKeydown(e: KeyboardEvent) {
     toggleSettings();
     return;
   }
+  if (e.metaKey && e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    // It's out of sight while an item fills the window.
+    if (!expanded.value) collapsed.value = !collapsed.value;
+    return;
+  }
   if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     setExpanded(!expanded.value);
@@ -600,12 +612,20 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app" :class="{ expanded }" :style="columns.style.value">
+  <div class="app" :class="{ expanded, collapsed }" :style="columns.style.value">
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
       <div class="side-heading app-name">
         <span class="grow">{{ appName }}</span>
+        <button
+          type="button"
+          :aria-label="collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'"
+          :title="`${collapsed ? 'Expand' : 'Collapse'} the sidebar (⌃⌘S)`"
+          @click="collapsed = !collapsed"
+        >
+          <AppIcon name="sidebar" :size="18" :weight="2.2" />
+        </button>
         <button
           type="button"
           aria-label="Settings"
@@ -633,7 +653,8 @@ onUnmounted(() => {
             :aria-current="entry.view === view && !settingsOpen ? 'page' : undefined"
             @click="show(entry.view)"
           >
-            <span v-if="isList(entry)" class="dot" />
+            <span v-if="isList(entry) && collapsed" class="initial">{{ initial(nameOf(entry)) }}</span>
+            <span v-else-if="isList(entry)" class="dot" />
             <AppIcon v-else :name="entry.view as IconName" />
             <span class="grow name">{{ nameOf(entry) }}</span>
             <span v-if="entry.count && entry.view !== 'done'" class="count">{{ entry.count }}</span>
@@ -659,9 +680,20 @@ onUnmounted(() => {
       <div class="heading" data-tauri-drag-region="deep">
         <div>
           <h1>{{ settingsOpen ? "Settings" : viewName(view) }}</h1>
-          <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">{{ longDate() }}</p>
+          <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">
+            {{ longDate() }}
+            <button
+              v-if="view === 'today'"
+              type="button"
+              aria-label="Open the digest"
+              title="Open the digest (⇧⌘U)"
+              @click="show('digest')"
+            >
+              <AppIcon name="digest" />
+            </button>
+          </p>
         </div>
-        <button type="button" class="new" title="New item (⌘N)" @click="addNew">
+        <button v-if="!settingsOpen" type="button" class="new" title="New item (⌘N)" @click="addNew">
           <AppIcon name="plus" :size="18" :weight="3" /> New
         </button>
       </div>
@@ -779,8 +811,8 @@ onUnmounted(() => {
       @mousedown.prevent
       @pointerdown="columns.drag(divider, $event)"
       @dblclick="columns.reset(divider)"
-      @keydown.left.stop.prevent="columns.moveTo(divider, columns.place(divider) - 16)"
-      @keydown.right.stop.prevent="columns.moveTo(divider, columns.place(divider) + 16)"
+      @keydown.left.stop.prevent="columns.nudge(divider, -1)"
+      @keydown.right.stop.prevent="columns.nudge(divider, 1)"
     />
   </div>
 </template>

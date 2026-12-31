@@ -32,6 +32,8 @@ const draft = reactive({
 const alarmInput = ref(props.item.alarmTime ?? "");
 /** The menu open above the floating bar. */
 const menu = ref<"" | "when" | "list" | "more" | "delete">("");
+/** Whether the date menu was opened from the day under the title. */
+const underDay = ref(false);
 const dateInput = ref<HTMLInputElement>();
 const dueInput = ref<HTMLInputElement>();
 const alarmField = ref<HTMLInputElement>();
@@ -343,6 +345,11 @@ function setKind(kind: Item["kind"]) {
   save(true);
 }
 
+function toggleWhen(fromDay: boolean) {
+  underDay.value = fromDay;
+  toggleMenu("when");
+}
+
 const toggleMenu = (name: "when" | "list" | "more") => (menu.value = menu.value ? "" : name);
 
 defineExpose({
@@ -376,11 +383,27 @@ defineExpose({
         @blur="leaveTitle"
       />
     </div>
-    <p class="where">
-      <strong>{{ where }}</strong>
+    <div class="where">
+      <button
+        type="button"
+        class="day"
+        title="Move to another day"
+        aria-haspopup="menu"
+        :aria-expanded="menu === 'when' && underDay"
+        @click="toggleWhen(true)"
+      >
+        {{ where }}
+      </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
       <span v-if="listName && listName !== where">{{ listName }}</span>
-    </p>
+      <PopMenu
+        v-if="menu === 'when' && underDay"
+        class="under-day"
+        label="Move to another day"
+        :groups="whenMenu"
+        @close="menu = ''"
+      />
+    </div>
 
     <!-- Only what the item has, or what was just picked in a menu. -->
     <div class="fields">
@@ -438,7 +461,13 @@ defineExpose({
 
     <NotesEditor ref="notesEditor" :text="item.notes" :covered-below="90" @change="setNotes" />
 
-    <PopMenu v-if="menu === 'when'" class="above-dock" label="Move to another day" :groups="whenMenu" @close="menu = ''" />
+    <PopMenu
+      v-if="menu === 'when' && !underDay"
+      class="above-dock"
+      label="Move to another day"
+      :groups="whenMenu"
+      @close="menu = ''"
+    />
     <PopMenu v-if="menu === 'list'" class="above-dock" label="Put in a list" :groups="listMenu" @close="menu = ''" />
     <PopMenu v-if="menu === 'more'" class="above-dock" label="More actions" :groups="moreMenu" @close="menu = ''" />
     <PopMenu
@@ -465,8 +494,8 @@ defineExpose({
         aria-label="Move to another day"
         title="Move to another day"
         aria-haspopup="menu"
-        :aria-expanded="menu === 'when'"
-        @click="toggleMenu('when')"
+        :aria-expanded="menu === 'when' && !underDay"
+        @click="toggleWhen(false)"
       >
         <AppIcon name="calendar" :size="20" :weight="2.1" />
       </button>

@@ -273,6 +273,47 @@ nav button:focus-visible {
   opacity: 0.7;
 }
 
+/* The sidebar with only its icons */
+.collapsed .side-heading {
+  flex-direction: column;
+  padding-inline: 0;
+}
+
+.collapsed .side-heading .grow,
+.collapsed .nav .name,
+.collapsed .new-list {
+  display: none;
+}
+
+.collapsed .views .side-heading {
+  margin: 8px 8px 2px;
+  padding: 6px 0 0;
+  border-top: 2px solid var(--side-hover);
+}
+
+.collapsed .nav {
+  position: relative;
+  justify-content: center;
+  padding: 0;
+}
+
+.collapsed .count {
+  position: absolute;
+  top: 1px;
+  left: calc(50% + 9px);
+  font-size: 11px;
+}
+
+.initial {
+  font-size: 16px;
+  font-weight: 900;
+}
+
+.collapsed .cat {
+  width: 58px;
+  margin-bottom: -8px;
+}
+
 .cat {
   flex: none;
   align-self: center;
@@ -316,6 +357,19 @@ h1 {
   font-size: 12.5px;
   font-weight: 700;
   color: var(--muted);
+}
+
+/* Bigger to click than it looks. */
+.date button {
+  display: inline-block;
+  margin: -6px -4px;
+  padding: 6px;
+  vertical-align: middle;
+  border-radius: 10px;
+}
+
+.date button:hover {
+  color: var(--accent);
 }
 
 .new,
@@ -666,6 +720,7 @@ input.switch[type="checkbox"]:checked::before {
 }
 
 .where {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0 12px;
@@ -675,8 +730,21 @@ input.switch[type="checkbox"]:checked::before {
   color: var(--muted);
 }
 
-.where strong {
+.where .day {
+  margin: -3px -8px;
+  padding: 3px 8px;
   font-weight: 800;
+  color: var(--text);
+  border-radius: 12px;
+}
+
+.where .day:hover,
+.where .day[aria-expanded="true"] {
+  background: var(--field);
+}
+
+.where .menu {
+  font-size: 14.5px;
   color: var(--text);
 }
 
@@ -809,6 +877,11 @@ input.switch[type="checkbox"]:checked::before {
   bottom: 84px;
   left: calc(50% - 118px);
   max-height: calc(100% - 94px);
+}
+
+.under-day {
+  top: calc(100% + 8px);
+  left: -8px;
 }
 
 .menu button {
