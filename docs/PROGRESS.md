@@ -2,7 +2,7 @@
 
 **Goal for now:** the redesign agreed on 2026-12-30 ([plan](https://claude.ai/artifact/5cxPHjbvmPo3Xbr32sFoxQ), [mockups](https://claude.ai/artifact/3EMPmMuWK4AFWKtiqJkp9k)), before milestones 6 and 7. The spec has been updated to match.
 
-**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 to 3 and the new look are done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
+**Where things stand (2026-12-30):** milestones 1–5 are done, tried and approved by Connor. Redesign steps 1 to 4 and the new look are done and approved too. Each step gets its own thread and waits for Connor's go-ahead. The 9:00 digest opening has only been tested with a simulated missed 9:00, so ask whether it opened.
 
 ## Milestones
 
@@ -19,9 +19,9 @@
 - [x] Redesign 2. Adding and finishing: New button, Not planned, tidier item buttons, `W` takes an item off Today (tag `redesign-2`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] New look, "Cat" ([mockups](https://claude.ai/artifact/39dYe77mFpUfGaG3qjbF9e), picked by Connor on 2026-12-30): pink sidebar, rounded cards, one floating bar per item, cat ears on quick capture. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Redesign 3. Lists and sidebar: own lists, hide, rename and reorder, Later absorbs Upcoming, lists in quick capture, draggable dividers, the window reopens where it was (tag `redesign-3`)
-- [ ] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Built, waiting for Connor to try it
-- [ ] Quick delete with undo: a key or a trash icon, no confirm. Built, waiting for Connor to try it
-- [ ] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Built, waiting for Connor to try it
+- [x] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Tried and approved by Connor on 2026-12-30, not in a release yet
+- [x] Quick delete with undo: a key or a trash icon, no confirm. Tried and approved by Connor on 2026-12-30, not in a release yet
+- [x] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
