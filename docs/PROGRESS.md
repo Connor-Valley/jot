@@ -22,7 +22,8 @@
 - [x] Redesign 4. PR tracking: extras in Settings, PR open, In review, the new digest (tag `redesign-4`). Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] Quick delete with undo: a key or a trash icon, no confirm. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [x] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Tried and approved by Connor on 2026-12-30, not in a release yet
-- [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles
+- [ ] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles (tag `redesign-5`). Built on 2026-12-30, waiting for Connor to try it
+- [ ] A finished item no longer shows "Waiting on". Built on 2026-12-30, waiting for Connor to try it
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
@@ -41,7 +42,7 @@
 - `closed_as` says how an item was finished: `completed` or `notPlanned` (`X`). Both have the status `done`, so both are in Done and under "Completed today", where Not planned ones are labelled. Items finished before this count as completed.
 - A finished item is crossed off everywhere. In Done its row says which day ("Completed yesterday"), and the open item says the time too, from `completed_at`. Reopening clears that time.
 - Every color is in `src/theme.css`, so a color scheme only has to replace those. The app icon keeps its own colors.
-- An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The list button puts it in a list or makes a new one. The mockup's profile name is left out until profiles exist.
+- An open item has one floating bar: Done, a calendar menu (today, tomorrow, later, pick a date, no date) and a "..." menu for the rest. Its day is written under the title, and due date, alarm and waiting fields show only when used. The list button puts it in a list or makes a new one. With two or more profiles, "Move to Personal" is in the "..." menu.
 - An item is in one list at most (`list_id`). It stays out of Inbox but can be on Today, in Later (with a date) or in Waiting at the same time, with its list's name on it. A list replaces the `later` flag, so `L` on a list item means "Back to list".
 - `Delete` (Backspace) or the trash icon on a row deletes an item without asking, and the "..." menu's Delete does too. A line under the list offers Undo for 8 seconds. `Cmd+Z` outside a text field undoes deletes one at a time, latest first, until Jot quits.
 - Undo needs no table: the app keeps each deleted row, with every column, in memory (`Trash` in `lib.rs`), and `restore` in `items.rs` puts it back. New columns come along by themselves. Erasing all the text of a new item isn't something to undo.
@@ -53,6 +54,14 @@
 - In review, the bar's Done button says Merged, and the calendar menu becomes a menu of the PR's steps, so there are no extra buttons.
 - Switching PR tracking off changes no items (`IN_REVIEW` in `items.rs` checks the setting), so they're back where they were, and switching it on again puts them back in review. Links always stay.
 - Jot never contacts GitHub. The link is only text, with a button that opens it in the browser.
+- What an item was waiting on is hidden once it's finished or in review, but kept, so it's back after Reopen.
+- Everything belongs to a profile (`profile_id` on items and lists, and part of the key of `sidebar_views` and `extras`). Migration 7 put everything from before into the first one, named Work. The open profile is the one with the highest `profiles.opened` (`OPEN` in `profiles.rs`), and every view, count and list is for that one.
+- With one profile, Jot looks as it did before, apart from a Profiles section in Settings. With two or more, the heading at the top of the sidebar is the switcher, or the profile's initial when the sidebar is collapsed. Switching goes to that profile's Today.
+- A new profile gets the color the fewest others have: pink, blue, green, violet or amber (`src/theme.css`, chosen by `data-color`). Picking colors comes later, with color schemes.
+- Quick capture starts on the open profile. Its profile menu or `Cmd+P` changes it for that note only.
+- The digest and the menu bar icon's tooltip add "2 for today in Personal" for other profiles that have something. The number in the menu bar is the open profile's. Alarms ring for every profile, and clicking one opens its profile. The 9:00 digest opens if any profile has something for today.
+- Deleting a profile deletes its items and lists, with no undo. The open one can't be deleted, and one with items in it asks for its name.
+- Database version 7 can't be opened by older builds. The copy from before is `jot-backup-v6.db`.
 - The digest's title is a greeting for the time of day. Open PRs come before what's waiting.
 - Deleting a list keeps its items (`ON DELETE SET NULL`), so ones without a date go back to Inbox.
 - The sidebar comes from the `sidebar` command (`sidebar.rs`): Inbox and Today, which never change, then `sidebar_views`, then `lists`. Views and lists are ordered separately, because the Cat look has lists under their own heading. Notes has no choice stored at first (`shown` is empty), so it appears once there's a note.
