@@ -11,6 +11,15 @@
   box-sizing: border-box;
 }
 
+/* The page itself never moves, not even with the bounce macOS gives any page.
+   Only the areas inside it scroll. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 body,
 h1,
 h2,
@@ -1172,8 +1181,6 @@ input.switch[type="checkbox"]:checked::before {
 /* Quick capture window */
 .capture,
 .capture body {
-  height: 100%;
-  overflow: hidden;
   background: transparent;
 }
 
