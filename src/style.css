@@ -499,15 +499,29 @@ li .row-trash {
   opacity: 0;
 }
 
-/* At the end of the row, with the trash icon to its left. */
-.pr-mark {
+/* Opens the PR. At the end of the row, with the trash icon to its left. */
+li .pr-mark {
   display: grid;
   flex: none;
-  margin-right: 14px;
+  place-items: center;
+  width: 34px;
+  padding: 0;
+  margin-right: 6px;
   color: var(--muted);
+  cursor: pointer;
 }
 
-.pr-mark.changes {
+/* As wide as a checkbox, but easier to hit. */
+li .pr-mark.first {
+  width: 36px;
+  margin: 0 -7px;
+}
+
+li .pr-mark:hover {
+  color: var(--text);
+}
+
+li .pr-mark.changes:not(:hover) {
   color: var(--pr-changes);
 }
 

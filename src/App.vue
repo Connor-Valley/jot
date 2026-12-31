@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import AppIcon, { type IconName } from "./AppIcon.vue";
@@ -25,6 +26,7 @@ import {
   sinceLabel,
   timeLabel,
   usualName,
+  webAddress,
   type ClosedAs,
   type Item,
   type ItemEdit,
@@ -128,12 +130,13 @@ function greeting() {
   return hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
 }
 
-/** What the PR icon at the end of a row means, or nothing without one. In review they start with it. */
-function prMark(item: Item): string {
-  if (!prTracking.value || item.status === "done") return "";
-  if (item.prState === "changesRequested") return "Changes requested";
-  return item.inReview && view.value === "today" ? "PR open" : "";
+/** Whether a row ends with the PR icon. In review ones start with it. */
+function hasPrMark(item: Item): boolean {
+  if (!prTracking.value || item.status === "done") return false;
+  return item.prState === "changesRequested" || (item.inReview && view.value === "today");
 }
+
+const prTip = (item: Item) => (webAddress(item.prLink ?? "") ? "Open PR" : "Add the PR's link");
 
 /** What a row says under its title. */
 function details(item: Item): { text: string; pastDue?: boolean }[] {
@@ -493,7 +496,7 @@ let justDragged = false;
 
 function startDrag(e: PointerEvent, item: Item) {
   if (view.value !== "today" || isCrossedOff(item) || e.button !== 0) return;
-  if ((e.target as HTMLElement).closest("input, .row-trash")) return;
+  if ((e.target as HTMLElement).closest("input, .row-trash, .pr-mark")) return;
   dragRow(e, {
     onDrag(to) {
       drag.value = to && { ...to, item };
@@ -508,6 +511,17 @@ function startDrag(e: PointerEvent, item: Item) {
 
 function pick(item: Item) {
   if (!justDragged) selected.value = item;
+}
+
+/** Opens an item's PR in the browser, or its link field if there's no link to open yet. */
+async function openPr(item: Item) {
+  const address = webAddress(item.prLink ?? "");
+  if (address) {
+    return openUrl(address).catch((e) => (error.value = `Couldn't open the PR: ${e}`));
+  }
+  selected.value = item;
+  await nextTick();
+  await detail.value?.editPrLink();
 }
 
 /** Runs a shortcut on an item. If that takes it out of the view, the next item is selected. */
@@ -845,7 +859,16 @@ onUnmounted(() => {
               }"
               @pointerdown="startDrag($event, item)"
             >
-              <AppIcon v-if="item.inReview && view !== 'today'" name="review" :size="20" class="note-mark" />
+              <button
+                v-if="item.inReview && view !== 'today'"
+                type="button"
+                class="pr-mark first"
+                :aria-label="`${prTip(item)}: ${item.title}`"
+                :title="prTip(item)"
+                @click="$event.detail < 2 && openPr(item)"
+              >
+                <AppIcon name="review" :size="20" />
+              </button>
               <input
                 v-else-if="item.kind === 'task'"
                 type="checkbox"
@@ -863,14 +886,17 @@ onUnmounted(() => {
                   </template>
                 </span>
               </button>
-              <span
-                v-if="prMark(item)"
+              <button
+                v-if="hasPrMark(item)"
+                type="button"
                 class="pr-mark"
                 :class="{ changes: !item.inReview }"
-                :title="prMark(item)"
+                :aria-label="`${prTip(item)}: ${item.title}`"
+                :title="prTip(item)"
+                @click="$event.detail < 2 && openPr(item)"
               >
                 <AppIcon name="review" :size="18" :weight="2.4" />
-              </span>
+              </button>
               <!-- The next row moves under the pointer, so a double click only counts once. -->
               <button
                 type="button"
