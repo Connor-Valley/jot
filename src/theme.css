@@ -24,6 +24,11 @@
   --text: light-dark(#1d141a, #f5edf2);
   --muted: light-dark(#6f5f67, #b3a2ae);
   --danger: light-dark(#b3261e, #ff8a80);
+  /* The tag on a task with a PR. */
+  --pr: light-dark(#dfe5fa, #333b5e);
+  --pr-text: light-dark(#2c4690, #c6d0ff);
+  --pr-changes: light-dark(#ffd37a, #ffc65c);
+  --pr-changes-text: #3a2300;
   --link: light-dark(#3558b8, #a9b8ff);
   --float:
     0 0 0 1px light-dark(rgb(29 20 26 / 0.08), rgb(255 255 255 / 0.08)),

@@ -49,6 +49,7 @@
 - PR tracking is a row in the `extras` table, off at first. While it's on, the `sidebar` command includes In review, and that's how the frontend knows. Switching it on always shows In review again.
 - `P` marks a task PR open (`pr_state` `open`) and puts the cursor in the link field. It's crossed off under "Completed today", then only in In review and the digest, not in Inbox, Waiting, Later or its list. Its alarm doesn't ring and a due date doesn't bring it back. The status stays `open`, and `completed_at` holds when it was crossed off.
 - `P` again means changes requested: back on Today as of today, at the end, with waiting and the alarm cleared. `Cmd+Enter` or Merged completes it, labelled "PR merged". Unticking it under "Completed today" undoes PR open and puts it back in its place. `T`, `M`, `L`, `D` and `W` do nothing in review, and Jot says so.
+- A task with changes requested has an amber tag on its row in every view, and one whose PR was opened today has a calm "PR open" tag under "Completed today". In review rows have the PR icon instead of a checkbox, so they have no tag.
 - In review, the bar's Done button says Merged, and the calendar menu becomes a menu of the PR's steps, so there are no extra buttons.
 - Switching PR tracking off changes no items (`IN_REVIEW` in `items.rs` checks the setting), so they're back where they were, and switching it on again puts them back in review. Links always stay.
 - Jot never contacts GitHub. The link is only text, with a button that opens it in the browser.

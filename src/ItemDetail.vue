@@ -449,7 +449,9 @@ defineExpose({
       </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
       <span v-if="item.inReview">{{ prSinceLabel(item) }}</span>
-      <span v-if="prTracking && item.prState === 'changesRequested'">Changes requested</span>
+      <span v-if="prTracking && item.prState === 'changesRequested'" class="pr-tag changes">
+        <AppIcon name="review" :size="13" :weight="3" /> Changes requested
+      </span>
       <span v-if="listName && listName !== where">{{ listName }}</span>
       <PopMenu
         v-if="menu === 'when' && underDay"
