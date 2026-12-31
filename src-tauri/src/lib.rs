@@ -1,5 +1,6 @@
 mod capture;
 mod db;
+mod frame;
 mod items;
 mod reminders;
 mod tray;
@@ -100,6 +101,7 @@ pub fn run() {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
             app.manage::<Db>(Mutex::new(db::open(&dir.join(db::DB_FILE))?));
+            frame::setup(app)?;
             capture::setup(app)?;
             tray::setup(app)?;
             reminders::setup(app)?;
@@ -112,6 +114,14 @@ pub fn run() {
         })
         // Closing a window only puts it away, so the hotkey and menu bar icon keep working.
         .on_window_event(|window, event| {
+            if window.label() == "main"
+                && matches!(
+                    event,
+                    WindowEvent::Focused(false) | WindowEvent::CloseRequested { .. }
+                )
+            {
+                capture::report(frame::save(window.app_handle()));
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 capture::report(match window.label() {
@@ -134,11 +144,11 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
-        .run(|_app, _event| {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => capture::report(frame::save(app)),
             // Clicking the Dock icon brings a closed main window back.
             #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = _event {
-                capture::report(tray::show_main(_app));
-            }
+            tauri::RunEvent::Reopen { .. } => capture::report(tray::show_main(app)),
+            _ => {}
         });
 }
