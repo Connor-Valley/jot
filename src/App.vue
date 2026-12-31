@@ -616,26 +616,7 @@ onUnmounted(() => {
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
-      <div class="side-heading app-name">
-        <span class="grow">{{ appName }}</span>
-        <button
-          type="button"
-          :aria-label="collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'"
-          :title="`${collapsed ? 'Expand' : 'Collapse'} the sidebar (⌃⌘S)`"
-          @click="collapsed = !collapsed"
-        >
-          <AppIcon name="sidebar" :size="18" :weight="2.2" />
-        </button>
-        <button
-          type="button"
-          aria-label="Settings"
-          title="Settings (⌘,)"
-          :aria-pressed="settingsOpen"
-          @click="toggleSettings"
-        >
-          <AppIcon name="settings" :size="18" :weight="2.2" />
-        </button>
-      </div>
+      <div class="side-heading app-name">{{ appName }}</div>
       <div class="views">
         <template v-for="group in ['views', 'lists']" :key="group">
           <div v-if="group === 'lists'" class="side-heading">
@@ -674,6 +655,25 @@ onUnmounted(() => {
         </form>
       </div>
       <CatFace class="cat" />
+      <div class="side-foot">
+        <button
+          type="button"
+          aria-label="Settings"
+          title="Settings (⌘,)"
+          :aria-pressed="settingsOpen"
+          @click="toggleSettings"
+        >
+          <AppIcon name="settings" :size="18" :weight="2.2" />
+        </button>
+        <button
+          type="button"
+          :aria-label="collapsed ? 'Expand the sidebar' : 'Collapse the sidebar'"
+          :title="`${collapsed ? 'Expand' : 'Collapse'} the sidebar (⌃⌘S)`"
+          @click="collapsed = !collapsed"
+        >
+          <AppIcon name="sidebar" :size="18" :weight="2.2" />
+        </button>
+      </div>
     </nav>
 
     <main>

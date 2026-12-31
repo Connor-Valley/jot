@@ -161,7 +161,7 @@ nav {
   flex-direction: column;
   gap: 2px;
   /* Room for the window's own buttons. */
-  padding: 40px 12px 12px;
+  padding: 40px 12px 0;
   overflow: hidden;
   color: var(--side-text);
   background: var(--side);
@@ -183,7 +183,8 @@ nav {
   font-weight: 900;
 }
 
-.side-heading button {
+.side-heading button,
+.side-foot button {
   display: grid;
   flex: none;
   place-items: center;
@@ -192,12 +193,13 @@ nav {
   border-radius: 14px;
 }
 
-.side-heading button[aria-pressed="true"] {
+.side-foot button[aria-pressed="true"] {
   color: var(--side-active-text);
   background: var(--side-active);
 }
 
-.side-heading button:hover:not([aria-pressed="true"]) {
+.side-heading button:hover,
+.side-foot button:hover:not([aria-pressed="true"]) {
   background: var(--side-hover);
 }
 
@@ -279,6 +281,7 @@ nav button:focus-visible {
   padding-inline: 0;
 }
 
+.collapsed .app-name,
 .collapsed .side-heading .grow,
 .collapsed .nav .name,
 .collapsed .new-list {
@@ -311,14 +314,30 @@ nav button:focus-visible {
 
 .collapsed .cat {
   width: 58px;
-  margin-bottom: -8px;
+}
+
+.collapsed .side-foot {
+  flex-direction: column;
+  align-items: center;
 }
 
 .cat {
   flex: none;
   align-self: center;
   width: 156px;
-  margin: auto 0 -18px;
+  /* Down to the line, over the gap between the rows. */
+  margin: auto 0 -2px;
+}
+
+/* The cat looks over its top edge. */
+.side-foot {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  gap: 4px;
+  margin: 0 -12px;
+  padding: 8px 14px;
+  border-top: 2px solid var(--side-hover);
 }
 
 main {
@@ -971,6 +990,10 @@ input.switch[type="checkbox"]:checked::before {
 @media (max-height: 560px) {
   .cat {
     display: none;
+  }
+
+  .side-foot {
+    margin-top: auto;
   }
 }
 
