@@ -9,7 +9,7 @@ use tauri_plugin_notification::NotificationExt;
 use crate::{
     capture,
     db::Db,
-    items::{self, Result},
+    items::{self, Result, View},
     tray,
 };
 
@@ -162,7 +162,7 @@ fn due_between(conn: &Connection, last: &str, now: &str) -> Result<Due> {
 fn today_count(app: &AppHandle) -> Result<i64> {
     let db = app.state::<Db>();
     let conn = db.lock().map_err(|e| e.to_string())?;
-    Ok(items::counts(&conn)?.today)
+    items::count(&conn, View::Today)
 }
 
 fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {

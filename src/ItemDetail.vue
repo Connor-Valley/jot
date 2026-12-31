@@ -6,7 +6,13 @@ import NotesEditor from "./NotesEditor.vue";
 import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
 // Keyed by item id in the parent, so the draft always belongs to one item.
-const props = defineProps<{ item: Item; expanded: boolean }>();
+const props = defineProps<{
+  item: Item;
+  expanded: boolean;
+  lists: { id: number; name: string; shown: boolean }[];
+  /** Resolves to the new list's id, or to null if it couldn't be made. */
+  createList: (name: string) => Promise<number | null>;
+}>();
 const emit = defineEmits<{
   /** `moved` means the item may now belong to a different view. */
   save: [edit: ItemEdit, moved: boolean];
@@ -25,7 +31,7 @@ const draft = reactive({
 // The time being picked. It only becomes the item's alarm with the Set alarm button.
 const alarmInput = ref(props.item.alarmTime ?? "");
 /** The menu open above the floating bar. */
-const menu = ref<"" | "when" | "more" | "delete">("");
+const menu = ref<"" | "when" | "list" | "more" | "delete">("");
 const dateInput = ref<HTMLInputElement>();
 const dueInput = ref<HTMLInputElement>();
 const alarmField = ref<HTMLInputElement>();
@@ -33,6 +39,9 @@ const alarmField = ref<HTMLInputElement>();
 const pickingDate = ref(false);
 const addingDue = ref(false);
 const addingAlarm = ref(false);
+/** The name being typed for a new list to put it in, or null while there isn't one. */
+const newList = ref<string | null>(null);
+const newListInput = ref<HTMLInputElement>();
 const titleInput = ref<HTMLTextAreaElement>();
 const waitingOnInput = ref<HTMLInputElement>();
 const notesEditor = ref<InstanceType<typeof NotesEditor>>();
@@ -46,6 +55,7 @@ function placement(item: Item) {
     dueOn: item.dueOn ?? "",
     waiting: item.waiting,
     later: item.later,
+    listId: item.listId,
   };
 }
 
@@ -199,9 +209,10 @@ async function pickDate() {
   }
 }
 
+/** One in a list goes back to just being there. */
 function setLater() {
   pickingDate.value = false;
-  draft.later = true;
+  draft.later = !draft.listId;
   draft.showOn = "";
   save(true);
 }
@@ -212,6 +223,30 @@ async function setWaiting(waiting: boolean) {
   save(true);
   await nextTick();
   waitingOnInput.value?.focus();
+}
+
+const listName = computed(() => props.lists.find((list) => list.id === draft.listId)?.name);
+
+function setList(id: number | null) {
+  draft.listId = id;
+  if (id) draft.later = false;
+  save(true);
+}
+
+async function startNewList() {
+  newList.value = "";
+  await nextTick();
+  newListInput.value?.focus();
+}
+
+async function saveNewList() {
+  const name = newList.value?.trim();
+  if (!name) return void (newList.value = null);
+  const id = await props.createList(name);
+  // A name that's taken can still be changed.
+  if (id === null) return newListInput.value?.focus();
+  newList.value = null;
+  setList(id);
 }
 
 /** Whether the alarm rang on an earlier day, so the same time can be set again. */
@@ -240,21 +275,34 @@ const where = computed(() => {
   if (isToday.value) return "Today";
   if (draft.later) return "Later";
   if (day.value) return dayLabel(day.value);
-  return draft.waiting ? "Waiting" : "No date";
+  if (draft.waiting) return "Waiting";
+  return listName.value ?? "No date";
 });
 
 const whenMenu = computed<MenuItem[][]>(() => {
-  const { showOn, later } = draft;
+  const { showOn, later, listId } = draft;
   const [today, tomorrow] = [dateIn(0), dateIn(1)];
   return [
     [
       { label: "Today", hint: "T", checked: !!showOn && showOn <= today, run: setToday },
       { label: "Tomorrow", hint: "M", checked: showOn === tomorrow, run: setTomorrow },
-      { label: "Later", hint: "L", checked: later, run: setLater },
+      listId
+        ? { label: "Back to list", hint: "L", checked: !showOn, run: setLater }
+        : { label: "Later", hint: "L", checked: later, run: setLater },
       { label: "Pick a date…", hint: "D", checked: showOn > tomorrow, run: pickDate },
-      { label: "No date", checked: !showOn && !later, run: clearDate },
+      ...(listId ? [] : [{ label: "No date", checked: !showOn && !later, run: clearDate }]),
     ],
   ];
+});
+
+const listMenu = computed<MenuItem[][]>(() => {
+  // A hidden list is only here for what's already in it.
+  const lists = props.lists
+    .filter((list) => list.shown || list.id === draft.listId)
+    .map((list) => ({ label: list.name, checked: list.id === draft.listId, run: () => setList(list.id) }));
+  const rest: MenuItem[] = [{ label: "New list…", run: startNewList }];
+  if (draft.listId) rest.unshift({ label: "No list", run: () => setList(null) });
+  return [lists, rest].filter((group) => group.length);
 });
 
 const moreMenu = computed<MenuItem[][]>(() => {
@@ -295,7 +343,7 @@ function setKind(kind: Item["kind"]) {
   save(true);
 }
 
-const toggleMenu = (name: "when" | "more") => (menu.value = menu.value ? "" : name);
+const toggleMenu = (name: "when" | "list" | "more") => (menu.value = menu.value ? "" : name);
 
 defineExpose({
   focusTitle() {
@@ -331,10 +379,21 @@ defineExpose({
     <p class="where">
       <strong>{{ where }}</strong>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
+      <span v-if="listName && listName !== where">{{ listName }}</span>
     </p>
 
     <!-- Only what the item has, or what was just picked in a menu. -->
     <div class="fields">
+      <form v-if="newList !== null" class="field" @submit.prevent="saveNewList">
+        <label>
+          New list
+          <input ref="newListInput" v-model="newList" placeholder="Name" />
+        </label>
+        <button v-if="newList.trim()" type="submit" class="set">Add</button>
+        <button type="button" aria-label="Cancel new list" @click="newList = null">
+          <AppIcon name="close" :size="14" :weight="3" />
+        </button>
+      </form>
       <span v-if="pickingDate" class="field">
         <label>
           Show on
@@ -380,6 +439,7 @@ defineExpose({
     <NotesEditor ref="notesEditor" :text="item.notes" :covered-below="90" @change="setNotes" />
 
     <PopMenu v-if="menu === 'when'" class="above-dock" label="Move to another day" :groups="whenMenu" @close="menu = ''" />
+    <PopMenu v-if="menu === 'list'" class="above-dock" label="Put in a list" :groups="listMenu" @close="menu = ''" />
     <PopMenu v-if="menu === 'more'" class="above-dock" label="More actions" :groups="moreMenu" @close="menu = ''" />
     <PopMenu
       v-if="menu === 'delete'"
@@ -408,7 +468,17 @@ defineExpose({
         :aria-expanded="menu === 'when'"
         @click="toggleMenu('when')"
       >
-        <AppIcon name="upcoming" :size="20" :weight="2.1" />
+        <AppIcon name="calendar" :size="20" :weight="2.1" />
+      </button>
+      <button
+        type="button"
+        aria-label="Put in a list"
+        title="Put in a list"
+        aria-haspopup="menu"
+        :aria-expanded="menu === 'list'"
+        @click="toggleMenu('list')"
+      >
+        <AppIcon name="list" :size="20" :weight="2.3" />
       </button>
       <button
         type="button"

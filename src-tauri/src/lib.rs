@@ -3,6 +3,7 @@ mod db;
 mod frame;
 mod items;
 mod reminders;
+mod sidebar;
 mod tray;
 
 use std::sync::{Mutex, MutexGuard};
@@ -11,7 +12,7 @@ use rusqlite::Connection;
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 
 use db::Db;
-use items::{ClosedAs, Day, Item, ItemEdit, Reschedule, Result, View, ViewCounts};
+use items::{ClosedAs, Day, Item, ItemEdit, Reschedule, Result, View};
 
 fn lock<'a>(db: &'a State<'_, Db>) -> Result<MutexGuard<'a, Connection>> {
     db.lock().map_err(|e| e.to_string())
@@ -23,8 +24,34 @@ fn list_view(db: State<'_, Db>, view: View) -> Result<Vec<Item>> {
 }
 
 #[tauri::command]
-fn view_counts(db: State<'_, Db>) -> Result<ViewCounts> {
-    items::counts(&*lock(&db)?)
+fn sidebar(db: State<'_, Db>) -> Result<Vec<sidebar::Entry>> {
+    sidebar::entries(&*lock(&db)?)
+}
+
+#[tauri::command]
+fn create_list(db: State<'_, Db>, name: String) -> Result<i64> {
+    sidebar::create_list(&*lock(&db)?, &name)
+}
+
+/// Can put its items back in Inbox, but never on or off Today, so the count stays.
+#[tauri::command]
+fn delete_list(db: State<'_, Db>, id: i64) -> Result<()> {
+    sidebar::delete_list(&*lock(&db)?, id)
+}
+
+#[tauri::command]
+fn rename_view(db: State<'_, Db>, view: View, name: String) -> Result<()> {
+    sidebar::rename(&*lock(&db)?, view, &name)
+}
+
+#[tauri::command]
+fn show_view(db: State<'_, Db>, view: View, shown: bool) -> Result<()> {
+    sidebar::set_shown(&*lock(&db)?, view, shown)
+}
+
+#[tauri::command]
+fn arrange_views(db: State<'_, Db>, views: Vec<View>) -> Result<()> {
+    sidebar::arrange(&*lock(&db)?, &views)
 }
 
 #[tauri::command]
@@ -79,8 +106,9 @@ fn capture_item(
     title: String,
     notes: String,
     day: Option<Day>,
+    list_id: Option<i64>,
 ) -> Result<()> {
-    items::capture(&*lock(&db)?, &title, &notes, day)?;
+    items::capture(&*lock(&db)?, &title, &notes, day, list_id)?;
     tray::refresh(&app);
     // The item is saved either way, and the main window also reloads on focus.
     capture::report(app.emit_to("main", "items-changed", ()));
@@ -132,7 +160,12 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_view,
-            view_counts,
+            sidebar,
+            create_list,
+            delete_list,
+            rename_view,
+            show_view,
+            arrange_views,
             create_item,
             update_item,
             reschedule_item,

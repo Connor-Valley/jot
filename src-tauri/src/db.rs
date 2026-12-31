@@ -19,6 +19,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_alarm_time.sql"),
     include_str!("../migrations/0003_due_and_position.sql"),
     include_str!("../migrations/0004_closed_as.sql"),
+    include_str!("../migrations/0005_lists_and_sidebar.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
@@ -157,6 +158,30 @@ mod tests {
                 ("open".into(), None, None, then())
             ]
         );
+    }
+
+    #[test]
+    fn existing_items_are_in_no_list() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..4] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO items (title, notes, show_on, due_on, position, updated_at)
+             VALUES ('one', 'a\nb', '2026-12-30', '2027-01-02', 3, 'then')",
+        )
+        .unwrap();
+        migrate(&mut conn).unwrap();
+        let row: (String, Option<i64>) = conn
+            .query_row(
+                "SELECT title || notes || show_on || due_on || position || updated_at, list_id
+                 FROM items",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(row, ("onea\nb2026-12-302027-01-023then".into(), None));
     }
 
     #[test]

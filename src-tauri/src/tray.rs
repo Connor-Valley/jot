@@ -8,7 +8,12 @@ use tauri::{
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
 
-use crate::{capture, db::Db, items, reminders};
+use crate::{
+    capture,
+    db::Db,
+    items::{self, View},
+    reminders,
+};
 
 const ID: &str = "main";
 
@@ -68,14 +73,14 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
 
 /// Updates the count. Call it after any change to items, without holding the database lock.
 pub fn refresh(app: &AppHandle) {
-    let counts = match app.state::<Db>().lock() {
-        Ok(conn) => items::counts(&conn),
+    let count = match app.state::<Db>().lock() {
+        Ok(conn) => items::count(&conn, View::Today),
         Err(e) => Err(e.to_string()),
     };
-    let title = match counts {
+    let title = match count {
         // Tells the dev icon apart from the installed app's.
-        Ok(counts) if cfg!(debug_assertions) => Some(format!("dev {}", counts.today)),
-        Ok(counts) if counts.today > 0 => Some(counts.today.to_string()),
+        Ok(count) if cfg!(debug_assertions) => Some(format!("dev {count}")),
+        Ok(count) if count > 0 => Some(count.to_string()),
         Ok(_) => None,
         Err(e) => return eprintln!("couldn't count today's items: {e}"),
     };

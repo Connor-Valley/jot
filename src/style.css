@@ -96,7 +96,8 @@ input[type="checkbox"]:checked::before {
 /* The main window */
 .app {
   display: grid;
-  grid-template-columns: 216px minmax(0, 1fr) 44%;
+  /* From columns.ts. */
+  grid-template-columns: var(--sidebar) minmax(0, 1fr) var(--detail);
   height: 100vh;
 }
 
@@ -105,6 +106,53 @@ input[type="checkbox"]:checked::before {
   inset: 0 0 auto;
   z-index: 1;
   height: 14px;
+}
+
+/* On the edge between two columns. The line only shows when it can be dragged. */
+.divider {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: 9px;
+  margin-left: -4px;
+  outline: none;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.divider.at-sidebar {
+  left: var(--sidebar);
+}
+
+.divider.at-detail {
+  right: var(--detail);
+  margin-right: -4px;
+}
+
+.divider::after {
+  position: absolute;
+  inset: 0 3px;
+  content: "";
+  background: var(--accent);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.divider.at-detail::after {
+  inset-block: 14px;
+}
+
+/* The sidebar has the accent's own color in light mode. */
+.divider.at-sidebar::after {
+  background: light-dark(var(--side-active), var(--accent));
+}
+
+.divider:hover::after,
+.divider:active::after,
+.divider:focus-visible::after {
+  opacity: 1;
 }
 
 nav {
@@ -119,14 +167,51 @@ nav {
   background: var(--side);
 }
 
-.app-name {
-  padding: 2px 12px 8px;
-  font-size: 18px;
-  font-weight: 900;
+.side-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 14px 6px 4px 12px;
+  font-size: 13px;
+  font-weight: 700;
   cursor: default;
 }
 
-nav button {
+.app-name {
+  padding: 0 6px 6px 12px;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.side-heading button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+}
+
+.side-heading button[aria-pressed="true"] {
+  color: var(--side-active-text);
+  background: var(--side-active);
+}
+
+.side-heading button:hover:not([aria-pressed="true"]) {
+  background: var(--side-hover);
+}
+
+/* Scrolls when there are more lists than fit above the cat. */
+.views {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.nav {
   display: flex;
   flex: none;
   align-items: center;
@@ -137,11 +222,11 @@ nav button {
   border-radius: 18px;
 }
 
-nav button:hover {
+button.nav:hover {
   background: var(--side-hover);
 }
 
-nav button[aria-current] {
+.nav[aria-current] {
   color: var(--side-active-text);
   background: var(--side-active);
 }
@@ -156,11 +241,43 @@ nav button:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A list's mark, the size of an icon. */
+.dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin: 0 3px;
+  border: 2.5px solid currentColor;
+  border-radius: 5px;
+}
+
+.new-list {
+  box-shadow: inset 0 0 0 2px currentColor;
+}
+
+.new-list input {
+  padding: 0;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.new-list input::placeholder {
+  color: inherit;
+  opacity: 0.7;
+}
+
 .cat {
-  position: absolute;
-  bottom: -6px;
-  left: 30px;
+  flex: none;
+  align-self: center;
   width: 156px;
+  margin: auto 0 -18px;
 }
 
 main {
@@ -169,6 +286,11 @@ main {
   min-width: 0;
   min-height: 0;
   padding-top: 22px;
+}
+
+.heading > div {
+  flex: 1;
+  min-width: 0;
 }
 
 /* As tall with a date under the title as without, so nothing moves between views. */
@@ -187,6 +309,7 @@ h1 {
   font-size: 32px;
   font-weight: 900;
   line-height: 1.1;
+  overflow-wrap: anywhere;
 }
 
 .date {
@@ -384,6 +507,102 @@ li.crossed-off {
 
 .inbox-link:hover {
   color: var(--text);
+}
+
+/* The settings, in place of the list */
+.settings li {
+  gap: 8px;
+  padding: 0 14px 0 8px;
+}
+
+.settings li.fixed {
+  padding-left: 48px;
+  font-weight: 700;
+}
+
+.settings li button {
+  flex: none;
+  align-self: center;
+}
+
+.settings li input:not([type]) {
+  align-self: stretch;
+  padding: 0 4px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  background: none;
+  border: 0;
+  outline: none;
+}
+
+.settings li:has(input:not([type]):focus) {
+  box-shadow: 0 0 0 2.5px var(--accent);
+}
+
+.settings .off > input:not([type]) {
+  color: var(--muted);
+}
+
+.settings .grip,
+.settings .trash {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 34px;
+  padding: 0;
+  color: var(--muted);
+}
+
+.settings .grip {
+  cursor: grab;
+  touch-action: none;
+}
+
+.settings .trash:hover {
+  color: var(--danger);
+}
+
+.settings .question {
+  padding: 8px 0 8px 8px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.settings li .pill {
+  padding: 0 13px;
+}
+
+.settings li .pill.danger {
+  color: var(--danger);
+}
+
+input.switch[type="checkbox"] {
+  place-items: center start;
+  width: 38px;
+  height: 22px;
+  padding: 3px;
+  background: var(--ring);
+  border: 0;
+  border-radius: 11px;
+}
+
+input.switch[type="checkbox"]::before,
+input.switch[type="checkbox"]:checked::before {
+  width: 16px;
+  height: 16px;
+  content: "";
+  background: #ffffff;
+  border-radius: 8px;
+  mask: none;
+  transition: translate 0.12s;
+}
+
+input.switch[type="checkbox"]:checked {
+  background: var(--accent);
+}
+
+input.switch[type="checkbox"]:checked::before {
+  translate: 16px;
 }
 
 .empty {
@@ -598,10 +817,17 @@ li.crossed-off {
   justify-content: space-between;
   gap: 24px;
   width: 100%;
+  /* Capture.vue counts on this height. */
   height: 33px;
   padding: 0 12px;
   font-weight: 700;
   border-radius: 11px;
+}
+
+.menu button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .menu button:hover:enabled,
@@ -653,6 +879,7 @@ li.crossed-off {
 }
 
 .expanded nav,
+.expanded .divider,
 .expanded main > :not(.notice) {
   display: none;
 }
@@ -667,18 +894,8 @@ li.crossed-off {
   margin: 0 auto 14px;
 }
 
-@media (max-width: 1040px) {
-  .app:not(.expanded) {
-    grid-template-columns: 184px minmax(0, 1fr) 44%;
-  }
-
-  .cat {
-    left: 14px;
-  }
-}
-
-/* The cat would cover the views. */
-@media (max-height: 510px) {
+/* The views need the room more than the cat. */
+@media (max-height: 560px) {
   .cat {
     display: none;
   }
@@ -849,6 +1066,8 @@ li.crossed-off {
 }
 
 .capture-bar .pill {
+  min-width: 0;
+  max-width: 280px;
   padding-right: 10px;
 }
 
@@ -865,5 +1084,5 @@ li.crossed-off {
 .below-pill {
   top: calc(100% - 10px);
   left: 22px;
-  width: 200px;
+  width: 240px;
 }

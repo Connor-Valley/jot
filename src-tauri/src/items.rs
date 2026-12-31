@@ -29,6 +29,8 @@ pub struct Item {
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
+    /// One of the user's own lists.
+    list_id: Option<i64>,
     created_at: String,
     updated_at: String,
     completed_at: Option<String>,
@@ -47,19 +49,21 @@ pub struct ItemEdit {
     waiting: bool,
     waiting_on: Option<String>,
     later: bool,
+    list_id: Option<i64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum View {
     Digest,
     Inbox,
     Today,
-    Upcoming,
     Waiting,
     Later,
     Notes,
     Done,
+    /// One of the user's own lists, by its id.
+    List(i64),
 }
 
 /// The days quick capture can pick.
@@ -108,17 +112,6 @@ impl ClosedAs {
     }
 }
 
-#[derive(Debug, Default, PartialEq, Serialize)]
-pub struct ViewCounts {
-    inbox: i64,
-    pub today: i64,
-    upcoming: i64,
-    waiting: i64,
-    later: i64,
-    notes: i64,
-    done: i64,
-}
-
 /// Open items that belong on Today. Unfinished ones stay until they're handled.
 fn on_today() -> String {
     format!("(status = 'open' AND ifnull({LIST_DAY} <= {TODAY}, 0))")
@@ -139,15 +132,17 @@ impl View {
             // Notes can't be completed, so they'd never leave the inbox.
             View::Inbox => format!(
                 "status = 'open' AND kind = 'task' AND {LIST_DAY} IS NULL \
-                 AND NOT waiting AND NOT later"
+                 AND NOT waiting AND NOT later AND list_id IS NULL"
             ),
             View::Today => on_today,
-            View::Upcoming => format!("status = 'open' AND {LIST_DAY} > {TODAY} AND NOT later"),
             View::Waiting => "status = 'open' AND waiting".into(),
             // A due date brings an item back even if it was put off.
-            View::Later => format!("status = 'open' AND later AND NOT {on_today}"),
+            View::Later => {
+                format!("status = 'open' AND (later OR {LIST_DAY} IS NOT NULL) AND NOT {on_today}")
+            }
             View::Notes => "kind = 'note'".into(),
             View::Done => "status = 'done'".into(),
+            View::List(id) => format!("status = 'open' AND list_id = {id}"),
         }
     }
 
@@ -160,16 +155,24 @@ impl View {
                 today_order()
             ),
             View::Today => format!("status = 'done', completed_at DESC, {}", today_order()),
-            View::Upcoming => format!("{LIST_DAY}, id"),
+            // Future days first, then what has no date.
+            View::Later => {
+                format!("{LIST_DAY} NULLS LAST, iif({LIST_DAY} IS NULL, -id, id)")
+            }
             View::Done => "completed_at DESC, id DESC".into(),
             _ => "id DESC".into(),
         }
     }
 }
 
-fn err(e: rusqlite::Error) -> String {
+pub fn err(e: rusqlite::Error) -> String {
     match e {
         rusqlite::Error::QueryReturnedNoRows => "That item no longer exists.".into(),
+        rusqlite::Error::SqliteFailure(e, _)
+            if e.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
+        {
+            "That list no longer exists.".into()
+        }
         e => e.to_string(),
     }
 }
@@ -177,7 +180,7 @@ fn err(e: rusqlite::Error) -> String {
 fn select() -> String {
     format!(
         "SELECT id, title, notes, kind, status, closed_as, show_on, alarm_time, due_on, waiting, waiting_on,
-                later, created_at, updated_at, completed_at, {LIST_DAY} AS list_day,
+                later, list_id, created_at, updated_at, completed_at, {LIST_DAY} AS list_day,
                 status = 'open' AND ifnull(due_on < {TODAY}, 0) AS past_due
          FROM items"
     )
@@ -199,6 +202,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         waiting: row.get("waiting")?,
         waiting_on: row.get("waiting_on")?,
         later: row.get("later")?,
+        list_id: row.get("list_id")?,
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
         completed_at: row.get("completed_at")?,
@@ -316,42 +320,32 @@ pub fn list(conn: &Connection, view: View) -> Result<Vec<Item>> {
         .map_err(err)
 }
 
-pub fn counts(conn: &Connection) -> Result<ViewCounts> {
-    let count = |view: View| {
-        let sql = format!("SELECT count(*) FROM items WHERE {}", view.filter());
-        conn.query_row(&sql, [], |row| row.get(0)).map_err(err)
-    };
-    Ok(ViewCounts {
-        inbox: count(View::Inbox)?,
-        today: count(View::Today)?,
-        upcoming: count(View::Upcoming)?,
-        waiting: count(View::Waiting)?,
-        later: count(View::Later)?,
-        notes: count(View::Notes)?,
-        done: count(View::Done)?,
-    })
+pub fn count(conn: &Connection, view: View) -> Result<i64> {
+    let sql = format!("SELECT count(*) FROM items WHERE {}", view.filter());
+    conn.query_row(&sql, [], |row| row.get(0)).map_err(err)
 }
 
 /// Creates an item that belongs in `view`, so it shows up where it was typed.
 pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
     let title = clean_title(title)?;
     let kind = if view == View::Notes { "note" } else { "task" };
-    let day = match view {
-        View::Today => Some(Day::Today),
-        View::Upcoming => Some(Day::Tomorrow),
+    let day = (view == View::Today).then_some(Day::Today);
+    let list_id = match view {
+        View::List(id) => Some(id),
         _ => None,
     };
     arranged(conn, || {
         // date() with a NULL modifier is NULL, which is what an undated item needs.
         conn.execute(
-            "INSERT INTO items (title, kind, show_on, waiting, later)
-         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5)",
+            "INSERT INTO items (title, kind, show_on, waiting, later, list_id)
+         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5, ?6)",
             params![
                 title,
                 kind,
                 day.map(Day::offset),
                 view == View::Waiting,
-                view == View::Later
+                view == View::Later,
+                list_id
             ],
         )
         .map_err(err)?;
@@ -359,15 +353,21 @@ pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
     })
 }
 
-/// Creates a task from quick capture. Without a day it lands in the inbox.
-pub fn capture(conn: &Connection, title: &str, notes: &str, day: Option<Day>) -> Result<Item> {
+/// Creates a task from quick capture. Without a day or a list it lands in the inbox.
+pub fn capture(
+    conn: &Connection,
+    title: &str,
+    notes: &str,
+    day: Option<Day>,
+    list_id: Option<i64>,
+) -> Result<Item> {
     let title = clean_title(title)?;
     let notes = if notes.trim().is_empty() { "" } else { notes };
     arranged(conn, || {
         conn.execute(
-            "INSERT INTO items (title, notes, show_on)
-         VALUES (?1, ?2, date('now', 'localtime', ?3))",
-            params![title, notes, day.map(Day::offset)],
+            "INSERT INTO items (title, notes, show_on, list_id)
+         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4)",
+            params![title, notes, day.map(Day::offset), list_id],
         )
         .map_err(err)?;
         get(conn, conn.last_insert_rowid())
@@ -385,6 +385,10 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
     if later && !old.later {
         show_on = None;
     } else if show_on.is_some() {
+        later = false;
+    }
+    // In a list, an item without a day already waits there.
+    if edit.list_id.is_some() {
         later = false;
     }
 
@@ -411,7 +415,7 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
         conn.execute(
             &format!(
                 "UPDATE items SET title = ?2, notes = ?3, kind = ?4, show_on = ?5, waiting = ?6,
-                    waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11,
+                    waiting_on = ?7, later = ?8, alarm_time = ?10, due_on = ?11, list_id = ?12,
                     status = CASE WHEN ?9 THEN 'open' ELSE status END,
                     completed_at = CASE WHEN ?9 THEN NULL ELSE completed_at END,
                     closed_as = CASE WHEN ?9 THEN NULL ELSE closed_as END,
@@ -429,7 +433,8 @@ pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
                 later,
                 reopen,
                 alarm_time,
-                due_on
+                due_on,
+                edit.list_id
             ],
         )
         .map_err(err)?;
@@ -442,7 +447,8 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
         // One that's already there keeps the day it was put on the list.
         Reschedule::Today => format!("show_on = min(ifnull(show_on, {TODAY}), {TODAY}), later = 0"),
         Reschedule::Tomorrow => "show_on = date('now', 'localtime', '+1 day'), later = 0".into(),
-        Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = 1".into(),
+        // One in a list goes back to just being there.
+        Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = list_id IS NULL".into(),
         // Waiting takes it off Today. A later day stays, to bring it back.
         Reschedule::ToggleWaiting => format!(
             "alarm_time = CASE WHEN NOT waiting AND show_on <= {TODAY} THEN NULL ELSE alarm_time END,
@@ -518,6 +524,7 @@ mod tests {
             waiting: item.waiting,
             waiting_on: item.waiting_on.clone(),
             later: item.later,
+            list_id: item.list_id,
         }
     }
 
@@ -539,7 +546,6 @@ mod tests {
         for view in [
             View::Inbox,
             View::Today,
-            View::Upcoming,
             View::Waiting,
             View::Later,
             View::Notes,
@@ -549,46 +555,33 @@ mod tests {
         for view in [
             View::Inbox,
             View::Today,
-            View::Upcoming,
             View::Waiting,
             View::Later,
             View::Notes,
         ] {
             assert_eq!(titles(&conn, view), [format!("{view:?}")]);
         }
-        assert_eq!(
-            counts(&conn).unwrap(),
-            ViewCounts {
-                inbox: 1,
-                today: 1,
-                upcoming: 1,
-                waiting: 1,
-                later: 1,
-                notes: 1,
-                done: 0
-            }
-        );
     }
 
     #[test]
     fn captures_land_on_the_chosen_day_with_notes_untouched() {
         let conn = db();
         let json = "{\n  \"a\": 1\n}\n";
-        let item = capture(&conn, " inbox ", json, None).unwrap();
+        let item = capture(&conn, " inbox ", json, None, None).unwrap();
         assert_eq!((item.title.as_str(), item.notes.as_str()), ("inbox", json));
         assert_eq!(
-            capture(&conn, "now", " \n", Some(Day::Today))
+            capture(&conn, "now", " \n", Some(Day::Today), None)
                 .unwrap()
                 .notes,
             ""
         );
-        capture(&conn, "next", "", Some(Day::Tomorrow)).unwrap();
+        capture(&conn, "next", "", Some(Day::Tomorrow), None).unwrap();
 
         assert_eq!(titles(&conn, View::Inbox), ["inbox"]);
         assert_eq!(titles(&conn, View::Today), ["now"]);
-        let next = list(&conn, View::Upcoming).unwrap().remove(0);
+        let next = list(&conn, View::Later).unwrap().remove(0);
         assert_eq!(next.show_on, Some(day(&conn, "+1 day")));
-        assert!(capture(&conn, " ", "notes only", None).is_err());
+        assert!(capture(&conn, " ", "notes only", None, None).is_err());
     }
 
     /// An item on Today since `show_on` days from now, due `due_on` days from now.
@@ -633,7 +626,7 @@ mod tests {
                 .iter()
                 .all(|i| !i.past_due)
         );
-        assert_eq!(counts(&conn).unwrap().today, 5);
+        assert_eq!(count(&conn, View::Today).unwrap(), 5);
 
         sleep(&conn);
         assert_eq!(titles(&conn, View::Today), today);
@@ -690,12 +683,12 @@ mod tests {
         let today = titles(&conn, View::Today);
         assert_eq!(today[0], "b");
         assert_eq!(today.len(), 3);
-        assert_eq!(counts(&conn).unwrap().today, 1);
+        assert_eq!(count(&conn, View::Today).unwrap(), 1);
         assert_eq!(titles(&conn, View::Digest), ["b"]);
 
         sleep(&conn);
         assert_eq!(titles(&conn, View::Today), ["b"]);
-        assert_eq!(counts(&conn).unwrap().done, 2);
+        assert_eq!(count(&conn, View::Done).unwrap(), 2);
         // Reopened, it's on the list from today, not from when it was first added.
         let a = set_done(&conn, a.id, false).unwrap();
         assert_eq!(a.show_on, Some(day(&conn, "+0 days")));
@@ -718,7 +711,7 @@ mod tests {
         let friday = dated(&conn, "due later", None, Some("+2 days"));
         assert!(missed.past_due && !due.past_due);
         assert_eq!(titles(&conn, View::Today), ["missed", "due", "carried"]);
-        assert_eq!(titles(&conn, View::Upcoming), ["due later"]);
+        assert_eq!(titles(&conn, View::Later), ["due later"]);
         assert!(titles(&conn, View::Inbox).is_empty());
         assert_eq!(friday.list_day, Some(day(&conn, "+2 days")));
         assert!(!set_done(&conn, missed.id, true).unwrap().past_due);
@@ -726,11 +719,78 @@ mod tests {
         // Putting it off works until the due date, which stays.
         reschedule(&conn, friday.id, Reschedule::Later).unwrap();
         assert_eq!(titles(&conn, View::Later), ["due later"]);
-        assert!(titles(&conn, View::Upcoming).is_empty());
         sleep(&conn);
         sleep(&conn);
         assert!(titles(&conn, View::Later).is_empty());
         assert!(titles(&conn, View::Today).contains(&"due later".into()));
+    }
+
+    #[test]
+    fn later_has_future_days_first_then_what_has_no_date() {
+        let conn = db();
+        create(&conn, "someday", View::Later).unwrap();
+        dated(&conn, "friday", Some("+3 days"), None);
+        dated(&conn, "tomorrow", Some("+1 day"), None);
+        dated(&conn, "today", Some("+0 days"), None);
+        create(&conn, "someday too", View::Later).unwrap();
+        create(&conn, "inbox", View::Inbox).unwrap();
+        assert_eq!(
+            titles(&conn, View::Later),
+            ["tomorrow", "friday", "someday too", "someday"]
+        );
+    }
+
+    #[test]
+    fn list_items_stay_in_their_list_and_visit_today() {
+        let conn = db();
+        let id = crate::sidebar::create_list(&conn, "Ideas").unwrap();
+        let list = View::List(id);
+        let item = create(&conn, "x", list).unwrap();
+        capture(&conn, "captured", "", None, Some(id)).unwrap();
+        assert_eq!(titles(&conn, list), ["captured", "x"]);
+        assert!(titles(&conn, View::Inbox).is_empty());
+        assert!(titles(&conn, View::Today).is_empty());
+
+        let item = reschedule(&conn, item.id, Reschedule::Today).unwrap();
+        assert_eq!(item.list_id, Some(id));
+        assert_eq!(titles(&conn, View::Today), ["x"]);
+        assert_eq!(count(&conn, list).unwrap(), 2);
+
+        // Later means back to the list, from the shortcut and from the editor.
+        let back = reschedule(&conn, item.id, Reschedule::Later).unwrap();
+        assert!(!back.later && back.show_on.is_none());
+        reschedule(&conn, item.id, Reschedule::Today).unwrap();
+        let later = ItemEdit {
+            later: true,
+            ..edit(&item)
+        };
+        let back = update(&conn, item.id, later).unwrap();
+        assert!(!back.later && back.show_on.is_none());
+        assert!(titles(&conn, View::Later).is_empty());
+
+        // Finished, it's in Done and not in the list.
+        set_done(&conn, item.id, true).unwrap();
+        assert_eq!(titles(&conn, list), ["captured"]);
+        assert_eq!(titles(&conn, View::Done), ["x"]);
+    }
+
+    #[test]
+    fn putting_a_later_item_in_a_list_takes_it_out_of_later() {
+        let conn = db();
+        let id = crate::sidebar::create_list(&conn, "Ideas").unwrap();
+        let item = create(&conn, "x", View::Later).unwrap();
+        let listed = ItemEdit {
+            list_id: Some(id),
+            ..edit(&item)
+        };
+        let item = update(&conn, item.id, listed).unwrap();
+        assert!(!item.later);
+        assert!(titles(&conn, View::Later).is_empty());
+        let missing = ItemEdit {
+            list_id: Some(99),
+            ..edit(&item)
+        };
+        assert!(update(&conn, item.id, missing).is_err());
     }
 
     #[test]
@@ -769,7 +829,7 @@ mod tests {
         let done = set_done(&conn, item.id, true).unwrap();
         assert!(done.completed_at.is_some());
         assert_eq!(titles(&conn, View::Done), ["task"]);
-        assert_eq!(counts(&conn).unwrap().today, 0);
+        assert_eq!(count(&conn, View::Today).unwrap(), 0);
 
         assert!(
             set_done(&conn, item.id, false)
@@ -791,7 +851,7 @@ mod tests {
         assert!(a.status == "done" && a.completed_at.is_some());
         let b = set_done(&conn, b.id, true).unwrap();
         assert_eq!(b.closed_as.as_deref(), Some("completed"));
-        assert_eq!(counts(&conn).unwrap().today, 0);
+        assert_eq!(count(&conn, View::Today).unwrap(), 0);
         assert_eq!(list(&conn, View::Done).unwrap().len(), 2);
         assert_eq!(list(&conn, View::Today).unwrap().len(), 2);
 
@@ -800,7 +860,7 @@ mod tests {
         assert_eq!(a.closed_as.as_deref(), Some("notPlanned"));
         let a = set_closed(&conn, a.id, None).unwrap();
         assert!(a.status == "open" && a.closed_as.is_none() && a.completed_at.is_none());
-        assert_eq!(counts(&conn).unwrap().today, 1);
+        assert_eq!(count(&conn, View::Today).unwrap(), 1);
 
         let note = create(&conn, "note", View::Notes).unwrap();
         assert!(set_closed(&conn, note.id, Some(ClosedAs::NotPlanned)).is_err());
@@ -888,7 +948,7 @@ mod tests {
     #[test]
     fn rescheduling_changes_only_the_schedule() {
         let conn = db();
-        let id = capture(&conn, "x", "notes", None).unwrap().id;
+        let id = capture(&conn, "x", "notes", None, None).unwrap().id;
         let to = |change| reschedule(&conn, id, change).unwrap();
 
         assert_eq!(to(Reschedule::Today).show_on, Some(day(&conn, "+0 days")));

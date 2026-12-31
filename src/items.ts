@@ -1,6 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type View = "digest" | "inbox" | "today" | "upcoming" | "waiting" | "later" | "notes" | "done";
+type BuiltIn = "digest" | "inbox" | "today" | "waiting" | "later" | "notes" | "done";
+/** A built-in view, or one of the user's own lists by its id. */
+export type View = BuiltIn | `list:${number}`;
 /** The days quick capture can pick. */
 export type Day = "today" | "tomorrow";
 export type Kind = "task" | "note";
@@ -28,6 +30,8 @@ export interface Item {
   waiting: boolean;
   waitingOn: string | null;
   later: boolean;
+  /** One of the user's own lists. */
+  listId: number | null;
   createdAt: string;
   updatedAt: string;
   completedAt: string | null;
@@ -35,28 +39,64 @@ export interface Item {
 
 export type ItemEdit = Pick<
   Item,
-  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "dueOn" | "waiting" | "waitingOn" | "later"
+  "title" | "notes" | "kind" | "showOn" | "alarmTime" | "dueOn" | "waiting" | "waitingOn" | "later" | "listId"
 >;
+
+/** A view as it is in the sidebar, or would be if it's hidden. */
+export interface SidebarEntry {
+  view: View;
+  /** A list's name, or the user's own name for a built-in view. */
+  name: string | null;
+  shown: boolean;
+  count: number;
+}
 
 export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
 
-export const VIEWS: { id: View; label: string; empty: string }[] = [
-  { id: "digest", label: "Digest", empty: "Nothing for today, and nothing you're waiting on." },
-  { id: "inbox", label: "Inbox", empty: "Inbox is clear." },
-  { id: "today", label: "Today", empty: "Nothing for today." },
-  { id: "upcoming", label: "Upcoming", empty: "Nothing scheduled." },
-  { id: "waiting", label: "Waiting", empty: "Not waiting on anything." },
-  { id: "later", label: "Later", empty: "Nothing put off for later." },
-  { id: "notes", label: "Notes", empty: "No notes yet." },
-  { id: "done", label: "Done", empty: "Nothing finished yet." },
-];
+const BUILT_IN: Record<BuiltIn, { label: string; empty: string }> = {
+  digest: { label: "Digest", empty: "Nothing for today, and nothing you're waiting on." },
+  inbox: { label: "Inbox", empty: "Inbox is clear." },
+  today: { label: "Today", empty: "Nothing for today." },
+  waiting: { label: "Waiting", empty: "Not waiting on anything." },
+  later: { label: "Later", empty: "Nothing for later." },
+  notes: { label: "Notes", empty: "No notes yet." },
+  done: { label: "Done", empty: "Nothing finished yet." },
+};
+
+export const listView = (id: number): View => `list:${id}`;
+/** The id of the list a view is, or null for a built-in one. */
+export const listIdOf = (view: View) => (view.startsWith("list:") ? Number(view.slice(5)) : null);
+
+export const usualName = (view: View) => BUILT_IN[view as BuiltIn]?.label ?? "List";
+export const nameOf = (entry: SidebarEntry) => entry.name ?? usualName(entry.view);
+export const emptyText = (view: View) => BUILT_IN[view as BuiltIn]?.empty ?? "Nothing in this list yet.";
+
+/** Views the way Rust writes them. */
+type RustView = BuiltIn | { list: number };
+const toRust = (view: View): RustView => {
+  const list = listIdOf(view);
+  return list === null ? (view as BuiltIn) : { list };
+};
+const fromRust = (view: RustView): View => (typeof view === "string" ? view : listView(view.list));
 
 export const api = {
-  list: (view: View) => invoke<Item[]>("list_view", { view }),
-  counts: () => invoke<Record<View, number>>("view_counts"),
-  create: (title: string, view: View) => invoke<Item>("create_item", { title, view }),
-  capture: (title: string, notes: string, day: Day | null) =>
-    invoke<void>("capture_item", { title, notes, day }),
+  list: (view: View) => invoke<Item[]>("list_view", { view: toRust(view) }),
+  /** Inbox and Today, the other built-in views, then the user's lists, hidden ones too. */
+  sidebar: async (): Promise<SidebarEntry[]> => {
+    const entries = await invoke<(Omit<SidebarEntry, "view"> & { view: RustView })[]>("sidebar");
+    return entries.map((entry) => ({ ...entry, view: fromRust(entry.view) }));
+  },
+  createList: (name: string) => invoke<number>("create_list", { name }),
+  /** Deletes a list but not its items. */
+  deleteList: (id: number) => invoke<void>("delete_list", { id }),
+  /** An empty name gives a built-in view its usual one back. */
+  renameView: (view: View, name: string) => invoke<void>("rename_view", { view: toRust(view), name }),
+  showView: (view: View, shown: boolean) => invoke<void>("show_view", { view: toRust(view), shown }),
+  /** Takes every list, or every built-in view that can move, in their new order. */
+  arrangeViews: (views: View[]) => invoke<void>("arrange_views", { views: views.map(toRust) }),
+  create: (title: string, view: View) => invoke<Item>("create_item", { title, view: toRust(view) }),
+  capture: (title: string, notes: string, day: Day | null, listId: number | null) =>
+    invoke<void>("capture_item", { title, notes, day, listId }),
   hideCapture: () => invoke<void>("hide_capture"),
   update: (id: number, edit: ItemEdit) => invoke<Item>("update_item", { id, edit }),
   reschedule: (id: number, change: Reschedule) =>
@@ -79,7 +119,7 @@ export function dateIn(n: number): string {
 
 /** An item that isn't saved yet, filled in the way `create_item` would for the view. */
 export function blankItem(view: View): Item {
-  const showOn = view === "today" ? dateIn(0) : view === "upcoming" ? dateIn(1) : null;
+  const showOn = view === "today" ? dateIn(0) : null;
   return {
     id: 0,
     title: "",
@@ -95,6 +135,7 @@ export function blankItem(view: View): Item {
     waiting: view === "waiting",
     waitingOn: null,
     later: view === "later",
+    listId: listIdOf(view),
     createdAt: "",
     updatedAt: "",
     completedAt: null,
@@ -108,9 +149,9 @@ export const isOnToday = (item: Item) =>
 export function homeView(item: Item): View {
   if (item.status === "done") return "done";
   if (isOnToday(item)) return "today";
-  if (item.later) return "later";
-  if (item.listDay) return "upcoming";
+  if (item.later || item.listDay) return "later";
   if (item.waiting) return "waiting";
+  if (item.listId) return listView(item.listId);
   return item.kind === "note" ? "notes" : "inbox";
 }
 

@@ -56,8 +56,8 @@ onMounted(() => buttons()[0]?.focus());
     <p v-if="showLabel" class="menu-label">{{ label }}</p>
     <div v-for="(group, i) in groups" :key="i" class="menu-group" role="group">
       <button
-        v-for="item in group"
-        :key="item.label"
+        v-for="(item, j) in group"
+        :key="j"
         type="button"
         :role="item.checked === undefined ? 'menuitem' : 'menuitemradio'"
         :aria-checked="item.checked"

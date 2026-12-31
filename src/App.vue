@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import AppIcon from "./AppIcon.vue";
+import AppIcon, { type IconName } from "./AppIcon.vue";
 import CatFace from "./CatFace.vue";
+import { useColumns } from "./columns";
+import { dragRow, type RowDrag } from "./drag";
 import ItemDetail from "./ItemDetail.vue";
 import {
   api,
@@ -10,21 +12,28 @@ import {
   dateIn,
   dayLabel,
   dueLabel,
+  emptyText,
   homeView,
   isOnToday,
+  listIdOf,
+  listView,
+  nameOf,
   sinceLabel,
   timeLabel,
-  VIEWS,
+  usualName,
   type ClosedAs,
   type Item,
   type ItemEdit,
   type Reschedule,
+  type SidebarEntry,
   type View,
 } from "./items";
+import SidebarSettings from "./SidebarSettings.vue";
 
 const view = ref<View>("today");
 const items = ref<Item[]>([]);
-const counts = ref<Partial<Record<View, number>>>({});
+/** Everything the sidebar can show, in order. */
+const entries = ref<SidebarEntry[]>([]);
 const selected = ref<Item | null>(null);
 const error = ref("");
 const notice = ref("");
@@ -34,6 +43,12 @@ const loaded = ref(false);
 /** Whether the selected item fills the window, with the sidebar and list hidden. */
 const expanded = ref(false);
 const detail = ref<InstanceType<typeof ItemDetail>>();
+/** Whether the settings are in place of the list. */
+const settingsOpen = ref(false);
+/** The name being typed for a new list, or null while there isn't one. */
+const newList = ref<string | null>(null);
+const newListInput = ref<HTMLInputElement>();
+const columns = useColumns();
 
 /** The latest new item. Its id is 0 until there's text to save. */
 interface NewItem {
@@ -47,7 +62,9 @@ const isBlank = computed(() => selected.value?.id === 0);
 /** The page for a new item, on the right whenever nothing is selected. */
 const blankPage = ref<Item>(blankItem("today"));
 /** Finished items aren't added by hand, so Done has no page for a new one. */
-const shown = computed(() => selected.value ?? (view.value === "done" ? null : blankPage.value));
+const shown = computed(
+  () => selected.value ?? (view.value === "done" || settingsOpen.value ? null : blankPage.value),
+);
 /** Stays the same when a new item gets its id, so typing isn't interrupted. */
 const detailKey = computed(() =>
   shown.value?.id === newItem.value.id ? newItem.value.key : shown.value?.id,
@@ -76,7 +93,18 @@ function startBlank() {
 /** The dev version looks the same otherwise, but has its own notes. */
 const appName = import.meta.env.DEV ? "Jot (dev)" : "Jot";
 
-const current = computed(() => VIEWS.find((v) => v.id === view.value)!);
+const entryOf = (view: View) => entries.value.find((e) => e.view === view);
+const viewName = (view: View) => {
+  const entry = entryOf(view);
+  return entry ? nameOf(entry) : usualName(view);
+};
+const isList = (entry: SidebarEntry) => listIdOf(entry.view) !== null;
+/** A hidden view is in the sidebar too while it's open, such as after following an item there. */
+const inSidebar = computed(() => entries.value.filter((e) => e.shown || e.view === view.value));
+const lists = computed(() =>
+  entries.value.filter(isList).map((e) => ({ id: listIdOf(e.view)!, name: nameOf(e), shown: e.shown })),
+);
+const inboxCount = computed(() => entryOf("inbox")?.count ?? 0);
 
 const longDate = () =>
   new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
@@ -92,7 +120,10 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
     const since = sinceLabel(item);
     if (since) parts.push({ text: since });
   } else if (isOnToday(item)) parts.push({ text: "On Today" });
-  else if (item.showOn && view.value !== "upcoming") parts.push({ text: dayLabel(item.showOn) });
+  else if (item.showOn && view.value !== "later") parts.push({ text: dayLabel(item.showOn) });
+  if (item.listId && view.value !== listView(item.listId)) {
+    parts.push({ text: viewName(listView(item.listId)) });
+  }
   return parts;
 }
 
@@ -117,13 +148,22 @@ const groups = computed(() => {
       ...(crossedOff.length ? [{ label: "Completed today", items: crossedOff }] : []),
     ];
   }
-  if (view.value !== "upcoming") return [{ label: "", items: items.value }];
+  if (view.value !== "later") return [{ label: "", items: items.value }];
   const byDate = new Map<string, Item[]>();
+  const undated: Item[] = [];
   for (const item of items.value) {
-    const date = item.listDay!;
-    byDate.set(date, [...(byDate.get(date) ?? []), item]);
+    if (!item.listDay) undated.push(item);
+    else byDate.set(item.listDay, [...(byDate.get(item.listDay) ?? []), item]);
   }
-  return [...byDate].map(([date, items]) => ({ label: dayLabel(date), items }));
+  const days = [...byDate].map(([date, items]) => ({ label: dayLabel(date), items }));
+  // A new item has no date yet either.
+  if (undated.length || isBlank.value) days.push({ label: days.length ? "No date" : "", items: undated });
+  return days;
+});
+/** Where the new item will be: last on Today, first in Later's undated ones, on top elsewhere. */
+const blankPlace = computed(() => {
+  if (!isBlank.value) return null;
+  return view.value === "today" || view.value === "later" ? view.value : "top";
 });
 
 // Calls run one at a time so saves reach the database in the order they were made.
@@ -141,8 +181,8 @@ function run(work: () => Promise<void>) {
 
 async function load() {
   const target = view.value;
-  const [list, totals] = await Promise.all([api.list(target), api.counts()]);
-  counts.value = totals;
+  const [list, sidebar] = await Promise.all([api.list(target), api.sidebar()]);
+  entries.value = sidebar;
   if (target !== view.value) return;
   items.value = list;
   loaded.value = true;
@@ -151,6 +191,7 @@ async function load() {
 const refresh = () => run(load);
 
 function show(next: View) {
+  settingsOpen.value = false;
   if (next === view.value) return;
   view.value = next;
   items.value = [];
@@ -162,12 +203,77 @@ function show(next: View) {
 
 /** Switches to the view an item is in now, keeping it selected and its editor open. */
 async function follow(item: Item) {
+  settingsOpen.value = false;
   view.value = homeView(item);
   items.value = [];
   loaded.value = false;
   movedItem.value = null;
   await load();
   await select(items.value.find((i) => i.id === item.id));
+}
+
+function toggleSettings() {
+  settingsOpen.value = !settingsOpen.value;
+  selected.value = null;
+  movedItem.value = null;
+}
+
+/** Changes the sidebar from the settings. If it fails, loading puts back what was there. */
+function changeSidebar(work: () => Promise<void>) {
+  run(async () => {
+    try {
+      await work();
+    } finally {
+      await load();
+    }
+  });
+}
+
+function arrange(views: View[]) {
+  const moved = new Set(views);
+  let next = 0;
+  // Shown in the new order before it's saved.
+  entries.value = entries.value.map((e) => (moved.has(e.view) ? entryOf(views[next++])! : e));
+  changeSidebar(() => api.arrangeViews(views));
+}
+
+function deleteList(id: number) {
+  changeSidebar(async () => {
+    await api.deleteList(id);
+    // It's behind the settings, so there has to be something to go back to.
+    if (view.value === listView(id)) view.value = "inbox";
+  });
+}
+
+/** Resolves to the new list's id, or to null if it couldn't be made. */
+function createList(name: string) {
+  return new Promise<number | null>((resolve) => {
+    run(async () => {
+      try {
+        const id = await api.createList(name);
+        await load();
+        resolve(id);
+      } finally {
+        resolve(null);
+      }
+    });
+  });
+}
+
+async function startNewList() {
+  newList.value = "";
+  await nextTick();
+  newListInput.value?.focus();
+}
+
+async function saveNewList() {
+  const name = newList.value?.trim();
+  if (!name) return void (newList.value = null);
+  const id = await createList(name);
+  // A name that's taken can still be changed.
+  if (id === null) return newListInput.value?.focus();
+  newList.value = null;
+  show(listView(id));
 }
 
 async function addNew() {
@@ -278,7 +384,8 @@ function step(by: 1 | -1) {
 /** A due date keeps an item on Today, so putting it off seems to do nothing. */
 function explainStaying(item: Item) {
   if (!isOnToday(item) || !item.dueOn || item.dueOn > dateIn(0)) return;
-  const putOff = item.later || (item.showOn ? item.showOn > dateIn(0) : item.waiting);
+  const backToList = view.value === "today" && !!item.listId && !item.showOn;
+  const putOff = backToList || item.later || (item.showOn ? item.showOn > dateIn(0) : item.waiting);
   if (!putOff) return;
   notice.value = `“${item.title}” stays on Today because of its due date.`;
 }
@@ -299,61 +406,24 @@ function moveTo(item: Item, index: number) {
   });
 }
 
-/** Set while an item on Today is dragged. `to` is its new place among the others. */
-const drag = ref<{ item: Item; to: number; lineY: number } | null>(null);
+/** Set while an item on Today is dragged. */
+const drag = ref<(RowDrag & { item: Item }) | null>(null);
 /** A drag ends with a click on the item, which shouldn't also open it. */
 let justDragged = false;
 
 function startDrag(e: PointerEvent, item: Item) {
   if (view.value !== "today" || item.status === "done" || e.button !== 0) return;
   if ((e.target as HTMLElement).matches("input")) return;
-  const row = e.currentTarget as HTMLElement;
-  const list = row.parentElement!;
-  const scroller = list.closest<HTMLElement>(".list")!;
-  const startY = e.clientY;
-
-  const move = (e: PointerEvent) => {
-    // A few pixels are just an unsteady click.
-    if (!drag.value && Math.abs(e.clientY - startY) < 5) return;
-    const edges = scroller.getBoundingClientRect();
-    if (e.clientY < edges.top + 24) scroller.scrollTop -= 8;
-    else if (e.clientY > edges.bottom - 24) scroller.scrollTop += 8;
-
-    const others = [...list.children].filter((el) => el !== row) as HTMLElement[];
-    const middle = (el: HTMLElement) => {
-      const box = el.getBoundingClientRect();
-      return box.top + box.height / 2;
-    };
-    const below = others.findIndex((el) => e.clientY < middle(el));
-    const to = below < 0 ? others.length : below;
-    const last = others[others.length - 1];
-    const lineY = others[to]?.offsetTop ?? (last ? last.offsetTop + last.offsetHeight : 0);
-    drag.value = { item, to, lineY };
-  };
-  const stop = (e: Event) => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", stop);
-    window.removeEventListener("pointercancel", stop);
-    window.removeEventListener("blur", stop);
-    window.removeEventListener("keydown", cancel, true);
-    const dropped = drag.value;
-    drag.value = null;
-    if (!dropped) return;
-    justDragged = true;
-    // The click, if there is one, comes right after this.
-    setTimeout(() => (justDragged = false));
-    if (e.type === "pointerup") moveTo(dropped.item, dropped.to);
-  };
-  const cancel = (e: KeyboardEvent) => {
-    if (e.key !== "Escape" || !drag.value) return;
-    e.stopPropagation();
-    stop(e);
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", stop);
-  window.addEventListener("pointercancel", stop);
-  window.addEventListener("blur", stop);
-  window.addEventListener("keydown", cancel, true);
+  dragRow(e, {
+    onDrag(to) {
+      drag.value = to && { ...to, item };
+      if (to) return;
+      justDragged = true;
+      // The click, if there is one, comes right after this.
+      setTimeout(() => (justDragged = false));
+    },
+    onDrop: (to) => moveTo(item, to),
+  });
 }
 
 function pick(item: Item) {
@@ -424,6 +494,11 @@ function onKeydown(e: KeyboardEvent) {
     addNew();
     return;
   }
+  if (e.metaKey && !e.shiftKey && !e.ctrlKey && !e.altKey && e.key === ",") {
+    e.preventDefault();
+    toggleSettings();
+    return;
+  }
   if (e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "f") {
     e.preventDefault();
     setExpanded(!expanded.value);
@@ -445,6 +520,10 @@ function onKeydown(e: KeyboardEvent) {
   if (typing) {
     // Leaves the field, so the single-key shortcuts work again.
     if (e.key === "Escape") target.blur();
+    return;
+  }
+  if (settingsOpen.value) {
+    if (e.key === "Escape") toggleSettings();
     return;
   }
   if (expanded.value) {
@@ -520,30 +599,66 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app" :class="{ expanded }">
+  <div class="app" :class="{ expanded }" :style="columns.style.value">
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
-      <p class="app-name">{{ appName }}</p>
-      <button
-        v-for="v in VIEWS"
-        :key="v.id"
-        type="button"
-        :aria-current="v.id === view ? 'page' : undefined"
-        @click="show(v.id)"
-      >
-        <AppIcon :name="v.id" />
-        <span class="grow">{{ v.label }}</span>
-        <span v-if="counts[v.id] && v.id !== 'done'" class="count">{{ counts[v.id] }}</span>
-      </button>
+      <div class="side-heading app-name">
+        <span class="grow">{{ appName }}</span>
+        <button
+          type="button"
+          aria-label="Settings"
+          title="Settings (⌘,)"
+          :aria-pressed="settingsOpen"
+          @click="toggleSettings"
+        >
+          <AppIcon name="settings" :size="18" :weight="2.2" />
+        </button>
+      </div>
+      <div class="views">
+        <template v-for="group in ['views', 'lists']" :key="group">
+          <div v-if="group === 'lists'" class="side-heading">
+            <span class="grow">Lists</span>
+            <button type="button" aria-label="New list" title="New list" @click="startNewList">
+              <AppIcon name="plus" :size="16" :weight="3" />
+            </button>
+          </div>
+          <button
+            v-for="entry in inSidebar.filter((e) => isList(e) === (group === 'lists'))"
+            :key="entry.view"
+            type="button"
+            class="nav"
+            :title="nameOf(entry)"
+            :aria-current="entry.view === view && !settingsOpen ? 'page' : undefined"
+            @click="show(entry.view)"
+          >
+            <span v-if="isList(entry)" class="dot" />
+            <AppIcon v-else :name="entry.view as IconName" />
+            <span class="grow name">{{ nameOf(entry) }}</span>
+            <span v-if="entry.count && entry.view !== 'done'" class="count">{{ entry.count }}</span>
+          </button>
+        </template>
+        <form v-if="newList !== null" class="nav new-list" @submit.prevent="saveNewList">
+          <span class="dot" />
+          <input
+            ref="newListInput"
+            v-model="newList"
+            class="grow"
+            aria-label="Name of the new list"
+            placeholder="Name"
+            @keydown.esc.stop="newList = null"
+            @blur="newList?.trim() || (newList = null)"
+          />
+        </form>
+      </div>
       <CatFace class="cat" />
     </nav>
 
     <main>
       <div class="heading" data-tauri-drag-region="deep">
         <div>
-          <h1>{{ current.label }}</h1>
-          <p v-if="view === 'digest' || view === 'today'" class="date">{{ longDate() }}</p>
+          <h1>{{ settingsOpen ? "Settings" : viewName(view) }}</h1>
+          <p v-if="!settingsOpen && (view === 'digest' || view === 'today')" class="date">{{ longDate() }}</p>
         </div>
         <button type="button" class="new" title="New item (⌘N)" @click="addNew">
           <AppIcon name="plus" :size="18" :weight="3" /> New
@@ -553,22 +668,28 @@ onUnmounted(() => {
         <span>{{ notice }}</span> <button type="button" @click="notice = ''">Dismiss</button>
       </p>
       <p v-if="movedItem" class="notice" role="status">
-        <span>
-          “{{ movedItem.title }}” moved to {{ VIEWS.find((v) => v.id === homeView(movedItem!))!.label }}.
-        </span>
+        <span>“{{ movedItem.title }}” moved to {{ viewName(homeView(movedItem)) }}.</span>
         <button type="button" @click="showMoved">Show</button>
       </p>
       <p v-if="error" class="notice error" role="alert">{{ error }}</p>
 
-      <div class="list">
-        <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ current.empty }}</p>
-        <!-- Where the new item will be: last on Today, first elsewhere. -->
-        <ul v-if="isBlank && view !== 'today'">
+      <SidebarSettings
+        v-if="settingsOpen"
+        :entries="entries"
+        @rename="(view, name) => changeSidebar(() => api.renameView(view, name))"
+        @show="(view, shown) => changeSidebar(() => api.showView(view, shown))"
+        @arrange="arrange"
+        @remove="deleteList"
+      />
+      <div v-else class="list">
+        <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ emptyText(view) }}</p>
+        <ul v-if="blankPlace === 'top'">
           <li class="selected blank">New item</li>
         </ul>
-        <section v-for="group in groups" :key="group.label">
+        <section v-for="(group, i) in groups" :key="group.label">
           <h2 v-if="group.label">{{ group.label }}</h2>
           <ul>
+            <li v-if="blankPlace === 'later' && i === groups.length - 1" class="selected blank">New item</li>
             <li
               v-for="item in group.items"
               :key="item.id"
@@ -605,18 +726,18 @@ onUnmounted(() => {
               :style="{ top: `${drag.lineY}px` }"
             />
           </ul>
-          <ul v-if="isBlank && view === 'today' && !group.label">
+          <ul v-if="blankPlace === 'today' && !group.label">
             <li class="selected blank">New item</li>
           </ul>
         </section>
         <button
-          v-if="view === 'digest' && counts.inbox"
+          v-if="view === 'digest' && inboxCount"
           type="button"
           class="inbox-link"
           @click="show('inbox')"
         >
           <AppIcon name="inbox" />
-          {{ counts.inbox }} {{ counts.inbox === 1 ? "item" : "items" }} in Inbox without a date
+          {{ inboxCount }} {{ inboxCount === 1 ? "item" : "items" }} in Inbox without a date
         </button>
       </div>
     </main>
@@ -627,12 +748,38 @@ onUnmounted(() => {
       :key="detailKey"
       :item="shown"
       :expanded="expanded"
+      :lists="lists"
+      :create-list="createList"
       @focusin="startBlank"
       @save="(edit, moved) => save(shown!.id, edit, moved)"
       @close="(closedAs) => close(shown!.id, closedAs)"
       @remove="remove(shown!.id)"
       @toggle-expanded="setExpanded(!expanded)"
     />
-    <p v-else class="detail empty">Pick an item to see its notes.</p>
+    <p v-else class="detail empty">
+      {{
+        settingsOpen
+          ? "Drag to reorder, and click a name to change it. Hiding something keeps everything in it."
+          : "Pick an item to see its notes."
+      }}
+    </p>
+
+    <!-- Last, so they're above the columns. Arrow keys move them too. -->
+    <div
+      v-for="divider in ['sidebar', 'detail'] as const"
+      :key="divider"
+      class="divider"
+      :class="`at-${divider}`"
+      role="separator"
+      aria-orientation="vertical"
+      :aria-label="divider === 'sidebar' ? 'Width of the sidebar' : 'Width of the open item'"
+      :aria-valuenow="columns.place(divider)"
+      tabindex="0"
+      @mousedown.prevent
+      @pointerdown="columns.drag(divider, $event)"
+      @dblclick="columns.reset(divider)"
+      @keydown.left.stop.prevent="columns.moveTo(divider, columns.place(divider) - 16)"
+      @keydown.right.stop.prevent="columns.moveTo(divider, columns.place(divider) + 16)"
+    />
   </div>
 </template>
