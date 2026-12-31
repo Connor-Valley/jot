@@ -14,7 +14,7 @@
 - [x] 4. Scheduling: keyboard shortcuts, morning digest, optional alarms (tag `milestone-4`)
 - [x] 5. Editor: live markdown, highlighted code blocks (tag `milestone-5`)
 - [ ] Downloadable releases: a version tag makes GitHub build a draft release, steps in [RELEASING.md](RELEASING.md). Set up, but the first release hasn't been built yet
-- [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Waiting for Connor to try them
+- [x] Quick fixes after the first day of use: clickable links, add bar opens the notes, markdown in quick capture, indenting. Tried and approved by Connor on 2026-12-30, not in a release yet
 - [ ] 6. Tags, links, search ← next
 - [ ] 7. Polish
 
