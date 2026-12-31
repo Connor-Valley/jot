@@ -24,6 +24,7 @@ const alarmInput = ref(props.item.alarmTime ?? "");
 const confirmingDelete = ref(false);
 const dateInput = ref<HTMLInputElement>();
 const waitingOnInput = ref<HTMLInputElement>();
+const notesEditor = ref<InstanceType<typeof NotesEditor>>();
 let lastTitle = props.item.title;
 
 function placement(item: Item) {
@@ -100,6 +101,9 @@ function setAlarm(time: string) {
 }
 
 defineExpose({
+  focusNotes() {
+    notesEditor.value?.focus();
+  },
   pickDate() {
     dateInput.value?.focus();
     try {
@@ -173,7 +177,7 @@ defineExpose({
       </form>
     </div>
 
-    <NotesEditor :text="item.notes" @change="setNotes" />
+    <NotesEditor ref="notesEditor" :text="item.notes" @change="setNotes" />
 
     <footer>
       <button

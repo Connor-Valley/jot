@@ -104,7 +104,12 @@ function add() {
   run(async () => {
     try {
       const item = await api.create(title, target);
-      if (target === view.value) selected.value = item;
+      if (target === view.value) {
+        selected.value = item;
+        // Straight on to the notes, to add context.
+        await nextTick();
+        detail.value?.focusNotes();
+      }
     } catch (e) {
       newTitle.value ||= title;
       throw e;
