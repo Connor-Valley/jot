@@ -1418,11 +1418,14 @@ input.switch[type="checkbox"]:checked::before {
 
 /* Capture.vue has the sizes that make up the window's height. */
 .capture-window {
+  /* How strong the colored line around the box and ears is. 0% is none, 100% is solid. */
+  --edge-strength: 35%;
+  --edge: color-mix(in srgb, var(--accent) var(--edge-strength), transparent);
   position: relative;
   padding: 40px 24px 0;
 }
 
-/* Together with the line around the box, the pink edge shows up over any app. */
+/* Together with the line around the box, this faint edge keeps the ears visible over dark apps. */
 .ears {
   position: absolute;
   top: 0;
@@ -1439,7 +1442,7 @@ input.switch[type="checkbox"]:checked::before {
 
 .ears path {
   paint-order: stroke;
-  stroke: var(--accent);
+  stroke: var(--edge);
   stroke-width: 34;
   stroke-linejoin: round;
 }
@@ -1452,7 +1455,7 @@ input.switch[type="checkbox"]:checked::before {
   background: var(--card);
   border-radius: 24px;
   box-shadow:
-    0 0 0 2.5px var(--accent),
+    0 0 0 2.5px var(--edge),
     var(--float);
 }
 
