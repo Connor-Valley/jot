@@ -1,4 +1,4 @@
-//! The menu bar icon, with today's open count next to it.
+//! The menu bar icon, with the open profile's count for today next to it.
 
 use std::{thread, time::Duration};
 
@@ -11,7 +11,7 @@ use tauri::{
 use crate::{
     capture,
     db::Db,
-    items::{self, View},
+    profiles::{self, Profile},
     reminders,
 };
 
@@ -71,20 +71,57 @@ pub fn show_main(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
-/// Updates the count. Call it after any change to items, without holding the database lock.
+/// Updates the count. Call it after any change to items or profiles, without holding the database lock.
 pub fn refresh(app: &AppHandle) {
-    let count = match app.state::<Db>().lock() {
-        Ok(conn) => items::count(&conn, View::Today),
+    let profiles = match app.state::<Db>().lock() {
+        Ok(conn) => profiles::all(&conn),
         Err(e) => Err(e.to_string()),
     };
+    let profiles = match profiles {
+        Ok(profiles) => profiles,
+        Err(e) => return eprintln!("couldn't count today's items: {e}"),
+    };
+    let count = profiles.iter().find(|p| p.open).map_or(0, |p| p.today);
     let title = match count {
         // Tells the dev icon apart from the installed app's.
-        Ok(count) if cfg!(debug_assertions) => Some(format!("dev {count}")),
-        Ok(count) if count > 0 => Some(count.to_string()),
-        Ok(_) => None,
-        Err(e) => return eprintln!("couldn't count today's items: {e}"),
+        count if cfg!(debug_assertions) => Some(format!("dev {count}")),
+        0 => None,
+        count => Some(count.to_string()),
     };
     if let Some(tray) = app.tray_by_id(ID) {
         capture::report(tray.set_title(title));
+        capture::report(tray.set_tooltip(Some(tooltip(&profiles))));
+    }
+}
+
+/// Says what the other profiles have for today, since the count is only the open one's.
+fn tooltip(profiles: &[Profile]) -> String {
+    let others = profiles.iter().filter(|p| !p.open && p.today > 0);
+    let lines = others.map(|p| format!("\n{} for today in {}", p.today, p.name));
+    format!("Jot{}", lines.collect::<String>())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_tooltip_only_mentions_other_profiles_with_something_today() {
+        let profile = |name: &str, open, today| Profile {
+            id: 0,
+            name: name.into(),
+            color: String::new(),
+            open,
+            today,
+            items: 0,
+        };
+        let work = || profile("Work", true, 3);
+        assert_eq!(tooltip(&[work()]), "Jot");
+        let all = [
+            work(),
+            profile("Personal", false, 2),
+            profile("House", false, 0),
+        ];
+        assert_eq!(tooltip(&all), "Jot\n2 for today in Personal");
     }
 }

@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0004_closed_as.sql"),
     include_str!("../migrations/0005_lists_and_sidebar.sql"),
     include_str!("../migrations/0006_pr_tracking.sql"),
+    include_str!("../migrations/0007_profiles.sql"),
 ];
 
 pub fn open(path: &Path) -> Result<Connection, Box<dyn Error>> {
@@ -88,8 +89,11 @@ mod tests {
     fn migrates_once_and_applies_defaults() {
         let mut conn = Connection::open_in_memory().unwrap();
         migrate(&mut conn).unwrap();
-        conn.execute("INSERT INTO items (title) VALUES ('hello')", [])
-            .unwrap();
+        conn.execute(
+            "INSERT INTO items (title, profile_id) VALUES ('hello', 1)",
+            [],
+        )
+        .unwrap();
         migrate(&mut conn).unwrap();
 
         assert_eq!(schema_version(&conn).unwrap(), MIGRATIONS.len() as i64);
@@ -218,6 +222,81 @@ mod tests {
             )
             .unwrap();
         assert_eq!(kept, "On hold010");
+    }
+
+    #[test]
+    fn everything_from_before_profiles_goes_into_the_first_one() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        for sql in &MIGRATIONS[..6] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO lists (name, shown, position) VALUES ('Ideas', 1, 2), ('Hidden', 0, 1);
+             INSERT INTO items (title, notes, kind, status, closed_as, show_on, alarm_time, due_on,
+                                position, waiting, waiting_on, later, list_id, pr_state, pr_link,
+                                updated_at, completed_at)
+             VALUES ('all', 'a\nb', 'task', 'open', NULL, '2026-12-30', '15:00', '2027-01-02', 3,
+                     1, 'a reply', 0, 2, 'open', 'example.com', 'then', 'then'),
+                    ('done', '', 'task', 'done', 'notPlanned', NULL, NULL, NULL, NULL, 0, NULL, 0,
+                     NULL, NULL, NULL, 'then', 'then'),
+                    ('note', 'x', 'note', 'open', NULL, NULL, NULL, NULL, NULL, 0, NULL, 1,
+                     NULL, NULL, NULL, 'then', NULL);
+             UPDATE sidebar_views SET name = 'On hold', shown = 0, position = 9 WHERE view = 'waiting';
+             UPDATE extras SET enabled = 1;",
+        )
+        .unwrap();
+        // Every value of every row, with the columns there were.
+        let dump = |conn: &Connection, table: &str, columns: &str| -> Vec<String> {
+            let quoted: Vec<_> = columns.split(", ").map(|c| format!("quote({c})")).collect();
+            let sql = format!(
+                "SELECT {} FROM {table} ORDER BY 1",
+                quoted.join(" || '|' || ")
+            );
+            let mut stmt = conn.prepare(&sql).unwrap();
+            let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+            rows.collect::<rusqlite::Result<_>>().unwrap()
+        };
+        let tables: Vec<(&str, String)> = ["items", "lists", "sidebar_views", "extras"]
+            .into_iter()
+            .map(|table| {
+                let stmt = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
+                (table, stmt.column_names().collect::<Vec<_>>().join(", "))
+            })
+            .collect();
+        let all = |conn: &Connection| -> Vec<Vec<String>> {
+            tables.iter().map(|(t, c)| dump(conn, t, c)).collect()
+        };
+        let before = all(&conn);
+        assert_eq!(
+            before.iter().map(Vec::len).collect::<Vec<_>>(),
+            [3, 2, 5, 1]
+        );
+
+        migrate(&mut conn).unwrap();
+        assert_eq!(all(&conn), before);
+        for (table, _) in &tables {
+            assert!(
+                dump(&conn, table, "profile_id").iter().all(|id| id == "1"),
+                "{table}"
+            );
+        }
+        assert_eq!(
+            dump(&conn, "profiles", "id, name, color"),
+            ["1|'Work'|'pink'"]
+        );
+        let broken: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+        // Nothing can be saved where no profile would show it.
+        assert!(
+            conn.execute("INSERT INTO items (title) VALUES ('lost')", [])
+                .is_err()
+        );
     }
 
     #[test]

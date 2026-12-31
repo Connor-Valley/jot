@@ -9,7 +9,8 @@ use tauri_plugin_notification::NotificationExt;
 use crate::{
     capture,
     db::Db,
-    items::{self, Result, View},
+    items::{self, Result},
+    profiles::{self, OPEN},
     tray,
 };
 
@@ -27,6 +28,17 @@ const LAST_CHECK_FILE: &str = if cfg!(debug_assertions) {
 struct Alarm {
     id: i64,
     title: String,
+    /// Its profile's name, if that isn't the open one.
+    elsewhere: Option<String>,
+}
+
+impl Alarm {
+    fn label(self) -> String {
+        match self.elsewhere {
+            Some(profile) => format!("{} (in {profile})", self.title),
+            None => self.title,
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -85,9 +97,13 @@ fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
     fs::write(file, now).map_err(|e| e.to_string())?;
 
     for alarm in &due.alarms {
-        notify(app, alarm.id as i32, &alarm.title, "Alarm");
+        let body = match &alarm.elsewhere {
+            Some(profile) => format!("Alarm in {profile}"),
+            None => "Alarm".into(),
+        };
+        notify(app, alarm.id as i32, &alarm.title, &body);
     }
-    if due.digest && today_count(app)? > 0 {
+    if due.digest && anything_today(app)? {
         let app = app.clone();
         thread::spawn(move || {
             // Never interrupts a capture in progress.
@@ -99,7 +115,7 @@ fn check(app: &AppHandle, file: &PathBuf) -> Result<()> {
     }
     if !due.alarms.is_empty() {
         // macOS hides notifications from the app in front, so Jot shows alarms itself too.
-        let titles: Vec<_> = due.alarms.into_iter().map(|a| a.title).collect();
+        let titles: Vec<_> = due.alarms.into_iter().map(Alarm::label).collect();
         capture::report(app.emit_to("main", "alarms-rang", titles));
     }
     Ok(())
@@ -132,12 +148,15 @@ fn last_check(conn: &Connection, file: &Path, now: &str) -> Result<Option<String
     Ok(usable.then_some(last))
 }
 
-/// What came due after `last`, up to and including `now`.
+/// What came due after `last`, up to and including `now`, in every profile.
 fn due_between(conn: &Connection, last: &str, now: &str) -> Result<Due> {
     let digest_at = format!("{}T{DIGEST_TIME}", &now[..10]);
     let mut stmt = conn
         .prepare(&format!(
-            "SELECT id, title FROM items
+            "SELECT id, title,
+                    (SELECT name FROM profiles
+                     WHERE profiles.id = items.profile_id AND profiles.id <> {OPEN})
+             FROM items
              WHERE {}
                AND show_on || 'T' || alarm_time > ?1
                AND show_on || 'T' || alarm_time <= ?2
@@ -150,6 +169,7 @@ fn due_between(conn: &Connection, last: &str, now: &str) -> Result<Due> {
             Ok(Alarm {
                 id: row.get(0)?,
                 title: row.get(1)?,
+                elsewhere: row.get(2)?,
             })
         })
         .and_then(|rows| rows.collect())
@@ -160,10 +180,11 @@ fn due_between(conn: &Connection, last: &str, now: &str) -> Result<Due> {
     })
 }
 
-fn today_count(app: &AppHandle) -> Result<i64> {
+/// The digest also says how many items the other profiles have, so any of them will do.
+fn anything_today(app: &AppHandle) -> Result<bool> {
     let db = app.state::<Db>();
     let conn = db.lock().map_err(|e| e.to_string())?;
-    items::count(&conn, View::Today)
+    Ok(profiles::all(&conn)?.iter().any(|p| p.today > 0))
 }
 
 fn notify(app: &AppHandle, id: i32, title: &str, body: &str) {
@@ -219,12 +240,12 @@ mod tests {
     fn alarms_come_once_for_open_items() {
         let conn = db();
         conn.execute_batch(
-            "INSERT INTO items (title, show_on, alarm_time, status) VALUES
-                ('due', '2026-12-30', '15:00', 'open'),
-                ('done', '2026-12-30', '15:00', 'done'),
-                ('tomorrow', '2026-12-31', '15:00', 'open'),
-                ('no alarm', '2026-12-30', NULL, 'open'),
-                ('no date', NULL, '15:00', 'open');",
+            "INSERT INTO items (title, show_on, alarm_time, status, profile_id) VALUES
+                ('due', '2026-12-30', '15:00', 'open', 1),
+                ('done', '2026-12-30', '15:00', 'done', 1),
+                ('tomorrow', '2026-12-31', '15:00', 'open', 1),
+                ('no alarm', '2026-12-30', NULL, 'open', 1),
+                ('no date', NULL, '15:00', 'open', 1);",
         )
         .unwrap();
         let titles = |last, now| -> Vec<String> {
@@ -233,8 +254,8 @@ mod tests {
         };
         conn.execute_batch(
             "UPDATE extras SET enabled = 1;
-             INSERT INTO items (title, show_on, alarm_time, pr_state)
-                 VALUES ('in review', '2026-12-30', '15:00', 'open');",
+             INSERT INTO items (title, show_on, alarm_time, pr_state, profile_id)
+                 VALUES ('in review', '2026-12-30', '15:00', 'open', 1);",
         )
         .unwrap();
         assert!(titles("2026-12-30T14:58", "2026-12-30T14:59").is_empty());
@@ -244,6 +265,27 @@ mod tests {
             titles("2026-12-30T12:00", "2027-01-02T08:00"),
             ["due", "tomorrow"]
         );
+    }
+
+    #[test]
+    fn alarms_ring_in_every_profile() {
+        let conn = db();
+        let personal = profiles::create(&conn, "Personal").unwrap();
+        // PR tracking is only on in the other one, so this isn't in review.
+        conn.execute(
+            "INSERT INTO items (title, show_on, alarm_time, pr_state, profile_id)
+             VALUES ('dentist', '2026-12-30', '15:00', 'open', ?1)",
+            [personal],
+        )
+        .unwrap();
+        crate::sidebar::set_pr_tracking(&conn, true).unwrap();
+        let label = || {
+            let due = due_between(&conn, "2026-12-30T14:59", "2026-12-30T15:00").unwrap();
+            due.alarms.into_iter().map(Alarm::label).collect::<Vec<_>>()
+        };
+        assert_eq!(label(), ["dentist (in Personal)"]);
+        profiles::open(&conn, personal).unwrap();
+        assert_eq!(label(), ["dentist"]);
     }
 
     #[test]

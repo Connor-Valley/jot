@@ -1,6 +1,8 @@
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 use serde::{Deserialize, Serialize};
 
+use crate::profiles::OPEN;
+
 /// Today's local calendar date, as stored in `show_on`.
 const TODAY: &str = "date('now', 'localtime')";
 /// The day an item gets onto Today: its `show_on` day, or its due date if that's sooner.
@@ -31,6 +33,7 @@ pub struct Item {
     later: bool,
     /// One of the user's own lists.
     list_id: Option<i64>,
+    profile_id: i64,
     /// Where its pull request is, if it has one.
     pr_state: Option<String>,
     pr_link: Option<String>,
@@ -39,6 +42,17 @@ pub struct Item {
     created_at: String,
     updated_at: String,
     completed_at: Option<String>,
+}
+
+#[cfg(test)]
+impl Item {
+    pub fn id(&self) -> i64 {
+        self.id
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
 }
 
 /// Everything the editor can change. Finishing goes through `set_closed`.
@@ -129,9 +143,10 @@ pub enum PrState {
     ChangesRequested,
 }
 
-/// Items with an open PR. With PR tracking off, they're like any other open item.
+/// Items with an open PR. With PR tracking off in their profile, they're like any other open item.
 const IN_REVIEW: &str = "(status = 'open' AND pr_state IS 'open'
-    AND (SELECT enabled FROM extras WHERE name = 'prTracking'))";
+    AND (SELECT enabled FROM extras
+         WHERE name = 'prTracking' AND extras.profile_id = items.profile_id))";
 
 /// Open items there's something to do for, so not the ones in review.
 pub fn live() -> String {
@@ -139,7 +154,7 @@ pub fn live() -> String {
 }
 
 /// Open items that belong on Today. Unfinished ones stay until they're handled.
-fn on_today() -> String {
+pub fn on_today() -> String {
     format!("({} AND ifnull({LIST_DAY} <= {TODAY}, 0))", live())
 }
 
@@ -204,7 +219,7 @@ pub fn err(e: rusqlite::Error) -> String {
         rusqlite::Error::SqliteFailure(e, _)
             if e.extended_code.get() == rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY =>
         {
-            "That list no longer exists.".into()
+            "That list or profile no longer exists.".into()
         }
         e => e.to_string(),
     }
@@ -213,7 +228,7 @@ pub fn err(e: rusqlite::Error) -> String {
 fn select() -> String {
     format!(
         "SELECT id, title, notes, kind, status, closed_as, show_on, alarm_time, due_on, waiting, waiting_on,
-                later, list_id, pr_state, pr_link, created_at, updated_at, completed_at,
+                later, list_id, profile_id, pr_state, pr_link, created_at, updated_at, completed_at,
                 {LIST_DAY} AS list_day, {IN_REVIEW} AS in_review,
                 {} AND ifnull(due_on < {TODAY}, 0) AS past_due
          FROM items",
@@ -238,6 +253,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
         waiting_on: row.get("waiting_on")?,
         later: row.get("later")?,
         list_id: row.get("list_id")?,
+        profile_id: row.get("profile_id")?,
         pr_state: row.get("pr_state")?,
         pr_link: row.get("pr_link")?,
         in_review: row.get("in_review")?,
@@ -247,7 +263,7 @@ fn from_row(row: &Row) -> rusqlite::Result<Item> {
     })
 }
 
-fn get(conn: &Connection, id: i64) -> Result<Item> {
+pub fn get(conn: &Connection, id: i64) -> Result<Item> {
     conn.query_row(&format!("{} WHERE id = ?1", select()), [id], from_row)
         .map_err(err)
 }
@@ -256,6 +272,21 @@ fn clean_title(title: &str) -> Result<&str> {
     match title.trim() {
         "" => Err("An item needs a title.".into()),
         title => Ok(title),
+    }
+}
+
+/// An item can only be in a list of its own profile.
+fn check_list(conn: &Connection, list_id: Option<i64>, profile: i64) -> Result<()> {
+    let Some(id) = list_id else {
+        return Ok(());
+    };
+    let sql = "SELECT count(*) FROM lists WHERE id = ?1 AND profile_id = ?2";
+    let found: i64 = conn
+        .query_row(sql, [id, profile], |row| row.get(0))
+        .map_err(err)?;
+    match found {
+        0 => Err("That list no longer exists.".into()),
+        _ => Ok(()),
     }
 }
 
@@ -274,7 +305,8 @@ fn clean_date(conn: &Connection, date: Option<String>) -> Result<Option<String>>
     }
 }
 
-/// Gives every item on Today a fixed position, with new arrivals at the end.
+/// Gives every item on Today a fixed position, with new arrivals at the end. Positions
+/// only mean something within a profile, but this does all of them at once.
 /// Open items that left lose theirs. Crossed off ones keep it, for reopening.
 fn settle(conn: &Connection) -> Result<()> {
     let on_today = on_today();
@@ -317,7 +349,7 @@ fn arranged<T>(conn: &Connection, work: impl FnOnce() -> Result<T>) -> Result<T>
 pub fn move_today(conn: &Connection, id: i64, before: Option<i64>) -> Result<()> {
     arranged(conn, || {
         let sql = format!(
-            "SELECT id FROM items WHERE {} ORDER BY {}",
+            "SELECT id FROM items WHERE profile_id = {OPEN} AND {} ORDER BY {}",
             on_today(),
             today_order()
         );
@@ -353,7 +385,11 @@ pub fn list(conn: &Connection, view: View) -> Result<Vec<Item>> {
                   AND ifnull(date(completed_at, 'localtime') = {TODAY}, 0))"
         );
     }
-    let sql = format!("{} WHERE {filter} ORDER BY {}", select(), view.order());
+    let sql = format!(
+        "{} WHERE profile_id = {OPEN} AND ({filter}) ORDER BY {}",
+        select(),
+        view.order()
+    );
     let mut stmt = conn.prepare(&sql).map_err(err)?;
     stmt.query_map([], from_row)
         .and_then(|rows| rows.collect())
@@ -361,8 +397,16 @@ pub fn list(conn: &Connection, view: View) -> Result<Vec<Item>> {
 }
 
 pub fn count(conn: &Connection, view: View) -> Result<i64> {
-    let sql = format!("SELECT count(*) FROM items WHERE {}", view.filter());
+    let sql = format!(
+        "SELECT count(*) FROM items WHERE profile_id = {OPEN} AND ({})",
+        view.filter()
+    );
     conn.query_row(&sql, [], |row| row.get(0)).map_err(err)
+}
+
+fn open_profile(conn: &Connection) -> Result<i64> {
+    conn.query_row(&format!("SELECT {OPEN}"), [], |row| row.get(0))
+        .map_err(err)
 }
 
 /// Creates an item that belongs in `view`, so it shows up where it was typed.
@@ -374,18 +418,21 @@ pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
         View::List(id) => Some(id),
         _ => None,
     };
+    let profile = open_profile(conn)?;
+    check_list(conn, list_id, profile)?;
     arranged(conn, || {
         // date() with a NULL modifier is NULL, which is what an undated item needs.
         conn.execute(
-            "INSERT INTO items (title, kind, show_on, waiting, later, list_id)
-         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5, ?6)",
+            "INSERT INTO items (title, kind, show_on, waiting, later, list_id, profile_id)
+         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5, ?6, ?7)",
             params![
                 title,
                 kind,
                 day.map(Day::offset),
                 view == View::Waiting,
                 view == View::Later,
-                list_id
+                list_id,
+                profile
             ],
         )
         .map_err(err)?;
@@ -400,14 +447,16 @@ pub fn capture(
     notes: &str,
     day: Option<Day>,
     list_id: Option<i64>,
+    profile: i64,
 ) -> Result<Item> {
     let title = clean_title(title)?;
     let notes = if notes.trim().is_empty() { "" } else { notes };
+    check_list(conn, list_id, profile)?;
     arranged(conn, || {
         conn.execute(
-            "INSERT INTO items (title, notes, show_on, list_id)
-         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4)",
-            params![title, notes, day.map(Day::offset), list_id],
+            "INSERT INTO items (title, notes, show_on, list_id, profile_id)
+         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5)",
+            params![title, notes, day.map(Day::offset), list_id, profile],
         )
         .map_err(err)?;
         get(conn, conn.last_insert_rowid())
@@ -417,6 +466,7 @@ pub fn capture(
 pub fn update(conn: &Connection, id: i64, edit: ItemEdit) -> Result<Item> {
     let title = clean_title(&edit.title)?;
     let old = get(conn, id)?;
+    check_list(conn, edit.list_id, old.profile_id)?;
 
     let mut show_on = clean_date(conn, edit.show_on)?;
     let due_on = clean_date(conn, edit.due_on)?;
@@ -502,6 +552,22 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
         conn.execute(
             &format!("UPDATE items SET {set}, updated_at = {NOW} WHERE id = ?1"),
             [id],
+        )
+        .map_err(err)?;
+        get(conn, id)
+    })
+}
+
+/// Moves an item to another profile. Its list stays behind, and it joins the end of Today
+/// if it's on there.
+pub fn set_profile(conn: &Connection, id: i64, profile: i64) -> Result<Item> {
+    arranged(conn, || {
+        conn.execute(
+            &format!(
+                "UPDATE items SET profile_id = ?2, list_id = NULL, position = NULL, updated_at = {NOW}
+                 WHERE id = ?1 AND profile_id <> ?2"
+            ),
+            [id, profile],
         )
         .map_err(err)?;
         get(conn, id)
@@ -601,6 +667,16 @@ pub fn restore(conn: &Connection, deleted: &Deleted) -> Result<Item> {
             .map_err(err)?
             .unwrap_or(Value::Null);
     }
+    if let Some(profile) = names.iter().position(|name| name == "profile_id") {
+        // So may its profile. The open one is where it was just undone.
+        values[profile] = conn
+            .query_row(
+                &format!("SELECT ifnull((SELECT id FROM profiles WHERE id = ?1), {OPEN})"),
+                [&values[profile]],
+                |r| r.get(0),
+            )
+            .map_err(err)?;
+    }
     arranged(conn, || {
         let marks = vec!["?"; names.len()].join(", ");
         conn.execute(
@@ -683,21 +759,21 @@ mod tests {
     fn captures_land_on_the_chosen_day_with_notes_untouched() {
         let conn = db();
         let json = "{\n  \"a\": 1\n}\n";
-        let item = capture(&conn, " inbox ", json, None, None).unwrap();
+        let item = capture(&conn, " inbox ", json, None, None, 1).unwrap();
         assert_eq!((item.title.as_str(), item.notes.as_str()), ("inbox", json));
         assert_eq!(
-            capture(&conn, "now", " \n", Some(Day::Today), None)
+            capture(&conn, "now", " \n", Some(Day::Today), None, 1)
                 .unwrap()
                 .notes,
             ""
         );
-        capture(&conn, "next", "", Some(Day::Tomorrow), None).unwrap();
+        capture(&conn, "next", "", Some(Day::Tomorrow), None, 1).unwrap();
 
         assert_eq!(titles(&conn, View::Inbox), ["inbox"]);
         assert_eq!(titles(&conn, View::Today), ["now"]);
         let next = list(&conn, View::Later).unwrap().remove(0);
         assert_eq!(next.show_on, Some(day(&conn, "+1 day")));
-        assert!(capture(&conn, " ", "notes only", None, None).is_err());
+        assert!(capture(&conn, " ", "notes only", None, None, 1).is_err());
     }
 
     /// An item on Today since `show_on` days from now, due `due_on` days from now.
@@ -752,8 +828,9 @@ mod tests {
     fn items_from_before_positions_keep_their_order() {
         let conn = db();
         conn.execute_batch(
-            "INSERT INTO items (title, show_on) VALUES
-                 ('today', date('now', 'localtime')), ('old', '2020-01-02'), ('older', '2020-01-01')",
+            "INSERT INTO items (title, show_on, profile_id) VALUES
+                 ('today', date('now', 'localtime'), 1), ('old', '2020-01-02', 1),
+                 ('older', '2020-01-01', 1)",
         )
         .unwrap();
         assert_eq!(titles(&conn, View::Today), ["older", "old", "today"]);
@@ -862,7 +939,7 @@ mod tests {
         let id = crate::sidebar::create_list(&conn, "Ideas").unwrap();
         let list = View::List(id);
         let item = create(&conn, "x", list).unwrap();
-        capture(&conn, "captured", "", None, Some(id)).unwrap();
+        capture(&conn, "captured", "", None, Some(id), 1).unwrap();
         assert_eq!(titles(&conn, list), ["captured", "x"]);
         assert!(titles(&conn, View::Inbox).is_empty());
         assert!(titles(&conn, View::Today).is_empty());
@@ -1169,7 +1246,7 @@ mod tests {
     #[test]
     fn rescheduling_changes_only_the_schedule() {
         let conn = db();
-        let id = capture(&conn, "x", "notes", None, None).unwrap().id;
+        let id = capture(&conn, "x", "notes", None, None, 1).unwrap().id;
         let to = |change| reschedule(&conn, id, change).unwrap();
 
         assert_eq!(to(Reschedule::Today).show_on, Some(day(&conn, "+0 days")));

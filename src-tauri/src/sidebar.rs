@@ -1,9 +1,12 @@
-//! What the sidebar shows: the built-in views, then the user's own lists.
+//! What the open profile's sidebar shows: the built-in views, then the user's own lists.
 
 use rusqlite::Connection;
 use serde::Serialize;
 
-use crate::items::{self, Result, View, err};
+use crate::{
+    items::{self, Result, View, err},
+    profiles::OPEN,
+};
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Entry {
@@ -23,12 +26,18 @@ fn row(view: View) -> Result<String> {
         View::Later => "later",
         View::Notes => "notes",
         View::Done => "done",
-        View::List(id) => return Ok(format!("lists SET {{}} WHERE id = {id}")),
+        View::List(id) => {
+            return Ok(format!(
+                "lists SET {{}} WHERE id = {id} AND profile_id = {OPEN}"
+            ));
+        }
         View::Inbox | View::Today | View::Digest => {
             return Err("Inbox and Today always stay as they are.".into());
         }
     };
-    Ok(format!("sidebar_views SET {{}} WHERE view = '{name}'"))
+    Ok(format!(
+        "sidebar_views SET {{}} WHERE view = '{name}' AND profile_id = {OPEN}"
+    ))
 }
 
 /// Changes one column for a view. `value` is the SQL for it, with `?1` for `param`.
@@ -53,7 +62,10 @@ pub fn entries(conn: &Connection) -> Result<Vec<Entry>> {
     }
 
     let mut stmt = conn
-        .prepare("SELECT view, name, shown FROM sidebar_views ORDER BY position, view")
+        .prepare(&format!(
+            "SELECT view, name, shown FROM sidebar_views WHERE profile_id = {OPEN}
+             ORDER BY position, view"
+        ))
         .map_err(err)?;
     let views: Vec<(String, Option<String>, Option<bool>)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
@@ -79,7 +91,9 @@ pub fn entries(conn: &Connection) -> Result<Vec<Entry>> {
     }
 
     let mut stmt = conn
-        .prepare("SELECT id, name, shown FROM lists ORDER BY position, id")
+        .prepare(&format!(
+            "SELECT id, name, shown FROM lists WHERE profile_id = {OPEN} ORDER BY position, id"
+        ))
         .map_err(err)?;
     let lists: Vec<(i64, String, bool)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
@@ -97,14 +111,35 @@ pub fn entries(conn: &Connection) -> Result<Vec<Entry>> {
     Ok(entries)
 }
 
-/// A list's name, without spaces around it. Two lists can't share one.
+#[derive(Debug, Serialize)]
+pub struct List {
+    pub id: i64,
+    name: String,
+}
+
+/// The lists in any profile's sidebar, in order.
+pub fn shown_lists(conn: &Connection, profile: i64) -> Result<Vec<List>> {
+    let sql = "SELECT id, name FROM lists WHERE shown AND profile_id = ?1 ORDER BY position, id";
+    let mut stmt = conn.prepare(sql).map_err(err)?;
+    stmt.query_map([profile], |r| {
+        Ok(List {
+            id: r.get(0)?,
+            name: r.get(1)?,
+        })
+    })
+    .and_then(|rows| rows.collect())
+    .map_err(err)
+}
+
+/// A list's name, without spaces around it. Two lists in a profile can't share one.
 fn clean_name(conn: &Connection, name: &str, own_id: Option<i64>) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         return Err("A list needs a name.".into());
     }
     // SQLite only ignores case for plain letters, so this compares in Rust.
-    let mut stmt = conn.prepare("SELECT id, name FROM lists").map_err(err)?;
+    let sql = format!("SELECT id, name FROM lists WHERE profile_id = {OPEN}");
+    let mut stmt = conn.prepare(&sql).map_err(err)?;
     let lists: Vec<(i64, String)> = stmt
         .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
         .and_then(|rows| rows.collect())
@@ -122,8 +157,11 @@ fn clean_name(conn: &Connection, name: &str, own_id: Option<i64>) -> Result<Stri
 pub fn create_list(conn: &Connection, name: &str) -> Result<i64> {
     let name = clean_name(conn, name, None)?;
     conn.execute(
-        "INSERT INTO lists (name, position)
-         VALUES (?1, (SELECT ifnull(max(position), 0) + 1 FROM lists))",
+        &format!(
+            "INSERT INTO lists (name, position, profile_id) VALUES (
+                 ?1, (SELECT ifnull(max(position), 0) + 1 FROM lists WHERE profile_id = {OPEN}), {OPEN}
+             )"
+        ),
         [name],
     )
     .map_err(err)?;
@@ -161,14 +199,16 @@ pub fn arrange(conn: &Connection, views: &[View]) -> Result<()> {
 
 /// Whether items can be marked "PR open". In review is only an entry while it's on.
 pub fn pr_tracking(conn: &Connection) -> Result<bool> {
-    let sql = "SELECT enabled FROM extras WHERE name = 'prTracking'";
-    conn.query_row(sql, [], |row| row.get(0)).map_err(err)
+    let sql =
+        format!("SELECT enabled FROM extras WHERE name = 'prTracking' AND profile_id = {OPEN}");
+    conn.query_row(&sql, [], |row| row.get(0)).map_err(err)
 }
 
 /// Switching it off changes no items, so switching it on again brings In review back.
 pub fn set_pr_tracking(conn: &Connection, on: bool) -> Result<()> {
-    let sql = "UPDATE extras SET enabled = ?1 WHERE name = 'prTracking'";
-    conn.execute(sql, [on]).map_err(err)?;
+    let sql =
+        format!("UPDATE extras SET enabled = ?1 WHERE name = 'prTracking' AND profile_id = {OPEN}");
+    conn.execute(&sql, [on]).map_err(err)?;
     if on {
         // Even if it was hidden before, or nothing would seem to happen.
         set_shown(conn, View::Review, true)?;

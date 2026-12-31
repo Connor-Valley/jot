@@ -2,6 +2,7 @@ mod capture;
 mod db;
 mod frame;
 mod items;
+mod profiles;
 mod reminders;
 mod sidebar;
 mod tray;
@@ -29,6 +30,45 @@ fn list_view(db: State<'_, Db>, view: View) -> Result<Vec<Item>> {
 #[tauri::command]
 fn sidebar(db: State<'_, Db>) -> Result<Vec<sidebar::Entry>> {
     sidebar::entries(&*lock(&db)?)
+}
+
+#[tauri::command]
+fn profiles(db: State<'_, Db>) -> Result<Vec<profiles::Profile>> {
+    profiles::all(&*lock(&db)?)
+}
+
+/// Returns the new profile's id. It isn't open yet.
+#[tauri::command]
+fn create_profile(db: State<'_, Db>, name: String) -> Result<i64> {
+    profiles::create(&*lock(&db)?, &name)
+}
+
+#[tauri::command]
+fn open_profile(app: AppHandle, db: State<'_, Db>, id: i64) -> Result<()> {
+    profiles::open(&*lock(&db)?, id)?;
+    tray::refresh(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn rename_profile(app: AppHandle, db: State<'_, Db>, id: i64, name: String) -> Result<()> {
+    profiles::rename(&*lock(&db)?, id, &name)?;
+    tray::refresh(&app);
+    Ok(())
+}
+
+/// Deletes a profile and everything in it. `name` has to be its name.
+#[tauri::command]
+fn delete_profile(app: AppHandle, db: State<'_, Db>, id: i64, name: String) -> Result<()> {
+    profiles::delete(&*lock(&db)?, id, &name)?;
+    tray::refresh(&app);
+    Ok(())
+}
+
+/// The lists quick capture offers for a profile.
+#[tauri::command]
+fn profile_lists(db: State<'_, Db>, profile: i64) -> Result<Vec<sidebar::List>> {
+    sidebar::shown_lists(&*lock(&db)?, profile)
 }
 
 #[tauri::command]
@@ -73,6 +113,11 @@ fn create_item(app: AppHandle, db: State<'_, Db>, title: String, view: View) -> 
 }
 
 #[tauri::command]
+fn get_item(db: State<'_, Db>, id: i64) -> Result<Item> {
+    items::get(&*lock(&db)?, id)
+}
+
+#[tauri::command]
 fn update_item(app: AppHandle, db: State<'_, Db>, id: i64, edit: ItemEdit) -> Result<Item> {
     let item = items::update(&*lock(&db)?, id, edit)?;
     tray::refresh(&app);
@@ -89,6 +134,13 @@ fn reschedule_item(app: AppHandle, db: State<'_, Db>, id: i64, change: Reschedul
 #[tauri::command]
 fn move_today_item(db: State<'_, Db>, id: i64, before: Option<i64>) -> Result<()> {
     items::move_today(&*lock(&db)?, id, before)
+}
+
+#[tauri::command]
+fn set_item_profile(app: AppHandle, db: State<'_, Db>, id: i64, profile: i64) -> Result<Item> {
+    let item = items::set_profile(&*lock(&db)?, id, profile)?;
+    tray::refresh(&app);
+    Ok(item)
 }
 
 #[tauri::command]
@@ -151,8 +203,9 @@ fn capture_item(
     notes: String,
     day: Option<Day>,
     list_id: Option<i64>,
+    profile: i64,
 ) -> Result<()> {
-    items::capture(&*lock(&db)?, &title, &notes, day, list_id)?;
+    items::capture(&*lock(&db)?, &title, &notes, day, list_id, profile)?;
     tray::refresh(&app);
     // The item is saved either way, and the main window also reloads on focus.
     capture::report(app.emit_to("main", "items-changed", ()));
@@ -206,6 +259,12 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             list_view,
             sidebar,
+            profiles,
+            create_profile,
+            open_profile,
+            rename_profile,
+            delete_profile,
+            profile_lists,
             create_list,
             delete_list,
             rename_view,
@@ -213,10 +272,12 @@ pub fn run() {
             arrange_views,
             set_pr_tracking,
             create_item,
+            get_item,
             update_item,
             reschedule_item,
             move_today_item,
             set_item_pr,
+            set_item_profile,
             close_item,
             delete_item,
             undo_delete,
