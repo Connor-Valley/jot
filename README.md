@@ -69,8 +69,8 @@ In quick capture:
 |---|---|
 | `Enter` | Save |
 | `Shift+Enter` | Add notes, then new lines |
-| `Cmd+1` / `Cmd+2` / `Cmd+3` | Choose Inbox / Today / Tomorrow |
-| `Cmd+4` to `Cmd+9` | Choose one of your lists |
+| `Cmd+1` to `Cmd+4` | Choose Inbox / Today / Tomorrow / Monday |
+| `Cmd+5` to `Cmd+9` | Choose one of your lists |
 | `Cmd+P` | Switch to the next profile, for this note only |
 | `Escape` | Discard |
 
@@ -89,7 +89,7 @@ With an item selected:
 |---|---|
 | `Up` / `Down` | Move through the list |
 | `Option+Up` / `Option+Down` | Reorder Today (or drag) |
-| `T` / `M` | Move to today / tomorrow |
+| `T` / `M` / `N` | Move to today / tomorrow / next Monday |
 | `D` | Pick a date |
 | `W` | Mark as waiting, or stop waiting |
 | `L` | Move to Later, or back to its list |

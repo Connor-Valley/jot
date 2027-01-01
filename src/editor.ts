@@ -33,7 +33,9 @@ import {
   type DecorationSet,
   EditorView,
   keymap,
+  layer,
   placeholder,
+  RectangleMarker,
   ViewPlugin,
   type ViewUpdate,
   WidgetType,
@@ -181,20 +183,15 @@ function linkMark(written: string) {
 
 let ruler: CanvasRenderingContext2D | null = null;
 
-/** How wide text is in the notes font, which is the same as the rest of the app's. */
-function textWidth(text: string) {
-  if (!ruler) {
-    ruler = document.createElement("canvas").getContext("2d")!;
-    ruler.font = getComputedStyle(document.body).font;
-  }
-  return ruler.measureText(text).width;
-}
+/** How wide text is in the notes font. `createEditor` sets that. */
+const textWidth = (text: string) => ruler!.measureText(text).width;
 
 /** Leading whitespace with any tabs written as spaces. */
 const asSpaces = (indent: string) => " ".repeat(countColumn(indent, 4));
 
-// The checkbox's size and margin in style.css.
+// The checkbox's size and margin, and the bullet's width, in style.css.
 const CHECKBOX_WIDTH = 26;
+const BULLET_WIDTH = 16;
 
 /** Lines up the wrapped part of a line with where its text starts. */
 const hang = (width: number) =>
@@ -202,11 +199,20 @@ const hang = (width: number) =>
 
 const hidden = Decoration.replace({});
 const bullet = Decoration.replace({ widget: new Bullet() });
+/** The "-" itself, as wide as the bullet so the text doesn't move when the cursor gets there. */
+const rawBullet = Decoration.mark({ class: "cm-bullet" });
+/** Spaces or tabs at the start of a line, as wide as they should look. */
+const indentOf = (width: number) =>
+  Decoration.mark({ class: "cm-indent", attributes: { style: `width: ${width.toFixed(2)}px` } });
 const lineStyle = (name: string) => Decoration.line({ class: name });
 const codeLine = lineStyle("cm-code");
 const doneLine = lineStyle("cm-done");
 const quoteLine = lineStyle("cm-quote");
 const ruleLine = lineStyle("cm-rule");
+// These only set the space above a line.
+const itemLine = lineStyle("cm-item");
+const headingLine = lineStyle("cm-heading");
+const blankLine = lineStyle("cm-blank");
 
 /** Styles lines and hides markdown symbols, except the ones the cursor is at. */
 function decorate(view: EditorView): DecorationSet {
@@ -223,6 +229,8 @@ function decorate(view: EditorView): DecorationSet {
   /** Lines whose wrapping is already taken care of. */
   const placed = new Set<number>();
   const code = new Set<number>();
+  /** Where the text of each list item starts, by the item's own start. */
+  const textStarts = new Map<number, number>();
   const styleLine = (style: Decoration, pos: number) => found.push(style.range(doc.lineAt(pos).from));
   const replace = (from: number, to: number, how = hidden) => {
     // A plugin may not hide line breaks.
@@ -281,6 +289,7 @@ function decorate(view: EditorView): DecorationSet {
             found.push(linkMark(doc.sliceString(node.from, node.to)).range(node.from, node.to));
             return;
           case "HeaderMark":
+            if (!node.prevSibling) styleLine(headingLine, node.from);
             if (editingLine(node.from)) return;
             // A closing "##" has its space in front.
             if (node.prevSibling) replace(node.from, node.to);
@@ -305,18 +314,28 @@ function decorate(view: EditorView): DecorationSet {
             let before = doc.sliceString(line.from, mark.from);
             if (!editingLine(mark.from)) before = before.replace(/> ?/g, "");
             before = before.replace(/^[ \t]+/, asSpaces);
+            // A nested item starts under the text of the one it's in.
+            const outer = outerItem(node);
+            const under = outer && !before.trim() ? textStarts.get(outer.from) : undefined;
+            const indent = under ?? textWidth(before);
             /** `marker` is what's shown between the indent and the text. */
             const place = (marker: string, extra = 0) => {
               // In "- - text" the inner item starts on a line that's already placed.
               if (placed.has(line.from)) return;
               placed.add(line.from);
-              styleLine(hang(textWidth(`${before}${marker} `) + extra), line.from);
+              const start = indent + textWidth(`${marker} `) + extra;
+              textStarts.set(node.from, start);
+              styleLine(itemLine, line.from);
+              styleLine(hang(start), line.from);
+              if (under !== undefined && mark.from > line.from) {
+                found.push(indentOf(under).range(line.from, mark.from));
+              }
             };
             if (!box) {
-              const asBullet = isBullet && !editing(mark.from, mark.to);
-              if (asBullet) replace(mark.from, mark.to, bullet);
-              place(asBullet ? "•" : markText);
-              return;
+              if (!isBullet) return place(markText);
+              if (editing(mark.from, mark.to)) found.push(rawBullet.range(mark.from, mark.to));
+              else replace(mark.from, mark.to, bullet);
+              return place("", BULLET_WIDTH);
             }
             const checked = doc.sliceString(box.from + 1, box.from + 2) !== " ";
             if (checked) styleLine(doneLine, box.from);
@@ -331,18 +350,27 @@ function decorate(view: EditorView): DecorationSet {
     });
     for (let pos = from; pos <= to; pos = doc.lineAt(pos).to + 1) {
       const line = doc.lineAt(pos);
+      if (code.has(line.from)) continue;
       const indent = /^[ \t]*/.exec(line.text)![0];
-      if (!indent || code.has(line.from)) continue;
-      const width = textWidth(asSpaces(indent));
-      // Tab stops would move with the hanging indent, so tabs get a set width instead.
-      if (indent.includes("\t")) {
-        const style = `width: ${width.toFixed(2)}px`;
-        found.push(
-          Decoration.mark({ class: "cm-tabs", attributes: { style } }).range(line.from, line.from + indent.length),
-        );
-      }
-      if (!placed.has(line.from) && indent.length < line.length) styleLine(hang(width), line.from);
+      if (indent.length === line.length) styleLine(blankLine, line.from);
+      if (!indent || placed.has(line.from)) continue;
       placed.add(line.from);
+      let width = textWidth(asSpaces(indent));
+      // More text of a list item lines up with the item's first line.
+      for (let item = itemAt(state, line.from + indent.length, 1); item; item = outerItem(item)) {
+        const start = textStarts.get(item.from);
+        const mark = item.getChild("ListMark");
+        if (start === undefined || !mark) break;
+        const column = columnOf(doc.lineAt(item.from)) + mark.to - mark.from + 1;
+        const extra = countColumn(indent, 4) - column;
+        // Not in far enough for this one, so it looks like part of the one around it.
+        if (extra < 0) continue;
+        width = start + textWidth(" ".repeat(extra));
+        break;
+      }
+      // A set width also keeps tab stops from moving with the hanging indent.
+      found.push(indentOf(width).range(line.from, line.from + indent.length));
+      if (indent.length < line.length) styleLine(hang(width), line.from);
     }
   }
   return Decoration.set(found, true);
@@ -368,6 +396,34 @@ const decorations = ViewPlugin.fromClass(
   },
   { decorations: (plugin) => plugin.decorations },
 );
+
+/**
+ * The cursor. The browser's own is as tall as the line with the space around it, and this
+ * one is only as tall as the text. CodeMirror's styles make it blink, and hide it without focus.
+ */
+const cursor = layer({
+  above: true,
+  class: "cm-cursorLayer",
+  markers(view) {
+    return view.state.selection.ranges.flatMap((range) => {
+      if (!range.empty) return [];
+      const { node } = view.domAtPos(range.head);
+      const element = node instanceof HTMLElement ? node : node.parentElement!;
+      const tallest = parseFloat(getComputedStyle(element).fontSize) * 1.25;
+      return RectangleMarker.forRange(view, "cm-cursor", range).map(({ left, top, height }) => {
+        // On an empty line it would be as tall as the line.
+        const fitting = Math.min(height, tallest);
+        return new RectangleMarker("cm-cursor", left, top + (height - fitting) / 2, null, fitting);
+      });
+    });
+  },
+  update(update, dom) {
+    if (!update.docChanged && !update.selectionSet) return update.focusChanged;
+    // Starts the blinking over, so it's in sight while it moves.
+    dom.style.animationName = dom.style.animationName === "cm-blink" ? "cm-blink2" : "cm-blink";
+    return true;
+  },
+});
 
 /** CodeMirror copies or cuts the whole line when nothing is selected. Other fields do nothing. */
 const ignoreEmptyCopy = (_: ClipboardEvent, view: EditorView) =>
@@ -408,6 +464,12 @@ function itemAt(state: EditorState, pos: number, side: -1 | 1 = -1) {
   let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side);
   while (node && node.name !== "ListItem") node = node.parent;
   return node;
+}
+
+/** The list item that another one is in. */
+function outerItem(item: SyntaxNode) {
+  const outer = item.parent?.parent;
+  return outer?.name === "ListItem" ? outer : null;
 }
 
 /** The item whose bullet or number is on this line. */
@@ -590,6 +652,7 @@ const extensions: Extension = [
   notesMarkdown,
   syntaxHighlighting(highlighting),
   decorations,
+  cursor,
   placeholder("Notes"),
   EditorView.lineWrapping,
   EditorView.contentAttributes.of({ "aria-label": "Notes" }),
@@ -606,6 +669,8 @@ export interface EditorOptions {
 }
 
 export function createEditor(parent: HTMLElement, text: string, options: EditorOptions) {
+  ruler ??= document.createElement("canvas").getContext("2d")!;
+  ruler.font = getComputedStyle(parent).font;
   return new EditorView({
     parent,
     state: EditorState.create({

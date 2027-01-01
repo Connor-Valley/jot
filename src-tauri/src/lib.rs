@@ -152,6 +152,12 @@ fn set_item_pr(app: AppHandle, db: State<'_, Db>, id: i64, state: PrState) -> Re
     Ok(item)
 }
 
+/// `date` is a local one, YYYY-MM-DD.
+#[tauri::command]
+fn set_pr_opened(db: State<'_, Db>, id: i64, date: String) -> Result<Item> {
+    items::set_pr_opened(&*lock(&db)?, id, &date)
+}
+
 #[tauri::command]
 fn close_item(
     app: AppHandle,
@@ -279,6 +285,7 @@ pub fn run() {
             reschedule_item,
             move_today_item,
             set_item_pr,
+            set_pr_opened,
             set_item_profile,
             close_item,
             delete_item,

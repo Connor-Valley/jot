@@ -6,6 +6,9 @@ import {
   closedAtLabel,
   dateIn,
   dayLabel,
+  mondayLabel,
+  nextMonday,
+  prOpenedOn,
   prSinceLabel,
   sinceLabel,
   timeLabel,
@@ -36,6 +39,8 @@ const emit = defineEmits<{
   /** Finishes the item, or reopens it with null. */
   close: [closedAs: ClosedAs | null];
   pr: [step: PrStep];
+  /** Changes the day its PR was opened. */
+  prOpened: [date: string];
   /** Moves the item to another profile. */
   profile: [id: number];
   remove: [];
@@ -56,10 +61,12 @@ const menu = ref<"" | "when" | "list" | "more">("");
 /** Whether the date menu was opened from the day under the title. */
 const underDay = ref(false);
 const dateInput = ref<HTMLInputElement>();
+const openedInput = ref<HTMLInputElement>();
 const dueInput = ref<HTMLInputElement>();
 const alarmField = ref<HTMLInputElement>();
 /** Shows a date or alarm field that is otherwise hidden, after its button. */
 const pickingDate = ref(false);
+const pickingOpened = ref(false);
 const addingDue = ref(false);
 const addingAlarm = ref(false);
 /** The name being typed for a new list to put it in, or null while there isn't one. */
@@ -217,22 +224,42 @@ function setTomorrow() {
   setDate(dateIn(1));
 }
 
+function setMonday() {
+  pickingDate.value = false;
+  setDate(nextMonday());
+}
+
 function clearDate() {
   pickingDate.value = false;
   draft.later = false;
   setDate("");
 }
 
+async function openPicker(input: HTMLInputElement | undefined) {
+  input?.focus();
+  try {
+    input?.showPicker();
+  } catch {
+    // The field has focus, so the date can still be typed.
+  }
+}
+
 async function pickDate() {
   menu.value = "";
   pickingDate.value = true;
   await nextTick();
-  dateInput.value?.focus();
-  try {
-    dateInput.value?.showPicker();
-  } catch {
-    // The field has focus, so the date can still be typed.
-  }
+  await openPicker(dateInput.value);
+}
+
+async function pickOpened() {
+  pickingOpened.value = true;
+  await nextTick();
+  await openPicker(openedInput.value);
+}
+
+function setOpened(date: string) {
+  // While a year is being typed, it's a date long ago.
+  if (date > "2000" && date <= dateIn(0) && date !== prOpenedOn(props.item)) emit("prOpened", date);
 }
 
 /** One in a list goes back to just being there. */
@@ -330,15 +357,16 @@ const whenLabel = computed(() => (props.item.inReview ? "Pull request" : "Move t
 const whenMenu = computed<MenuItem[][]>(() => {
   if (props.item.inReview) return prMenu.value;
   const { showOn, later, listId } = draft;
-  const [today, tomorrow] = [dateIn(0), dateIn(1)];
+  const [today, tomorrow, monday] = [dateIn(0), dateIn(1), nextMonday()];
   return [
     [
       { label: "Today", hint: "T", checked: !!showOn && showOn <= today, run: setToday },
       { label: "Tomorrow", hint: "M", checked: showOn === tomorrow, run: setTomorrow },
+      { label: mondayLabel(), hint: "N", checked: showOn === monday, run: setMonday },
       listId
         ? { label: "Back to list", hint: "L", checked: !showOn, run: setLater }
         : { label: "Later", hint: "L", checked: later, run: setLater },
-      { label: "Pick a date…", hint: "D", checked: showOn > tomorrow, run: pickDate },
+      { label: "Pick a date…", hint: "D", checked: showOn > tomorrow && showOn !== monday, run: pickDate },
       ...(listId ? [] : [{ label: "No date", checked: !showOn && !later, run: clearDate }]),
     ],
   ];
@@ -457,7 +485,9 @@ defineExpose({
         {{ where }}
       </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
-      <span v-if="item.inReview">{{ prSinceLabel(item) }}</span>
+      <button v-if="item.inReview" type="button" class="opened" title="Change the day it was opened" @click="pickOpened">
+        {{ prSinceLabel(item) }}
+      </button>
       <span v-if="prTracking && item.prState === 'changesRequested'">Changes requested</span>
       <span v-if="listName && listName !== where">{{ listName }}</span>
       <PopMenu
@@ -487,6 +517,21 @@ defineExpose({
           <input ref="dateInput" :value="draft.showOn" type="date" @change="setDate(valueOf($event))" />
         </label>
         <button type="button" aria-label="Close" @click="pickingDate = false">
+          <AppIcon name="close" :size="14" :weight="3" />
+        </button>
+      </span>
+      <span v-if="item.inReview && pickingOpened" class="field">
+        <label>
+          PR opened
+          <input
+            ref="openedInput"
+            :value="prOpenedOn(item)"
+            type="date"
+            :max="dateIn(0)"
+            @change="setOpened(valueOf($event))"
+          />
+        </label>
+        <button type="button" aria-label="Close" @click="pickingOpened = false">
           <AppIcon name="close" :size="14" :weight="3" />
         </button>
       </span>
@@ -534,7 +579,7 @@ defineExpose({
           <AppIcon name="open" :weight="2.8" />
         </button>
       </span>
-      <label v-if="draft.waiting && item.status === 'open' && !item.inReview" class="field wide">
+      <label v-if="draft.waiting && item.status === 'open' && !item.inReview" class="field wide quiet">
         Waiting on
         <input ref="waitingOnInput" v-model="draft.waitingOn" placeholder="who or what?" @input="save(false)" />
       </label>

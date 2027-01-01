@@ -4,7 +4,7 @@ import { LogicalSize } from "@tauri-apps/api/dpi";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import AppIcon from "./AppIcon.vue";
 import CatFace from "./CatFace.vue";
-import { api, type Day, type Profile } from "./items";
+import { api, mondayLabel, type Day, type Profile } from "./items";
 import NotesEditor from "./NotesEditor.vue";
 import PopMenu, { type MenuItem } from "./PopMenu.vue";
 
@@ -29,17 +29,21 @@ interface Place {
   day: Day | null;
   listId: number | null;
 }
-const DAYS: Place[] = [
-  { label: "Inbox", day: null, listId: null },
+const INBOX: Place = { label: "Inbox", day: null, listId: null };
+/** Made again each time the window opens, because Monday has its date. */
+const makeDays = (): Place[] => [
+  INBOX,
   { label: "Today", day: "today", listId: null },
   { label: "Tomorrow", day: "tomorrow", listId: null },
+  { label: mondayLabel(), day: "monday", listId: null },
 ];
 
 const title = ref("");
 const notes = ref("");
 const lists = ref<Place[]>([]);
-const places = computed(() => [...DAYS, ...lists.value]);
-const place = ref(DAYS[0]);
+const days = ref(makeDays());
+const places = computed(() => [...days.value, ...lists.value]);
+const place = ref(INBOX);
 const showNotes = ref(false);
 const profiles = ref<Profile[]>([]);
 /** The profile picked here, or null to follow the one open in the main window. */
@@ -95,7 +99,7 @@ const placeMenu = computed<MenuItem[][]>(() => {
     checked: isPicked(p),
     run: () => pick(p),
   }));
-  return [all.slice(0, DAYS.length), all.slice(DAYS.length)].filter((group) => group.length);
+  return [all.slice(0, days.value.length), all.slice(days.value.length)].filter((group) => group.length);
 });
 
 const profileMenu = computed<MenuItem[][]>(() => [
@@ -143,9 +147,10 @@ async function loadPlaces() {
     if (thisLoad !== latestLoad) return;
     profiles.value = all;
     document.documentElement.dataset.color = target.color;
+    days.value = makeDays();
     lists.value = found.map((list) => ({ label: list.name, day: null, listId: list.id }));
     // Also picks up a new name, or goes back to Inbox if the list is gone.
-    place.value = places.value.find(isPicked) ?? DAYS[0];
+    place.value = places.value.find(isPicked) ?? INBOX;
   } catch (e) {
     error.value = String(e);
   }
@@ -160,7 +165,7 @@ async function openNotes() {
 async function close() {
   title.value = "";
   notes.value = "";
-  place.value = DAYS[0];
+  place.value = INBOX;
   pickedProfile.value = null;
   error.value = "";
   await setMenuOpen("");

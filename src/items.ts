@@ -4,7 +4,7 @@ type BuiltIn = "digest" | "inbox" | "today" | "review" | "waiting" | "later" | "
 /** A built-in view, or one of the user's own lists by its id. */
 export type View = BuiltIn | `list:${number}`;
 /** The days quick capture can pick. */
-export type Day = "today" | "tomorrow";
+export type Day = "today" | "tomorrow" | "monday";
 export type Kind = "task" | "note";
 /** The ways to finish an item. */
 export type ClosedAs = "completed" | "notPlanned";
@@ -72,7 +72,7 @@ export interface Profile {
   items: number;
 }
 
-export type Reschedule = "today" | "tomorrow" | "later" | "toggleWaiting";
+export type Reschedule = Day | "later" | "toggleWaiting";
 
 const BUILT_IN: Record<BuiltIn, { label: string; empty: string }> = {
   digest: { label: "Digest", empty: "Nothing for today, and nothing you're waiting on." },
@@ -142,6 +142,8 @@ export const api = {
     invoke<void>("move_today_item", { id, before }),
   /** Puts a task in In review, or back on Today because changes were requested. */
   setPr: (id: number, state: PrStep) => invoke<Item>("set_item_pr", { id, state }),
+  /** Changes the day an open PR was opened, as YYYY-MM-DD. */
+  setPrOpened: (id: number, date: string) => invoke<Item>("set_pr_opened", { id, date }),
   /** Moves an item to another profile, out of its list. */
   setProfile: (id: number, profile: number) => invoke<Item>("set_item_profile", { id, profile }),
   /** Finishes an item, or reopens it with null. */
@@ -161,6 +163,16 @@ export function showColor(color: string) {
 export function dateIn(n: number): string {
   const now = new Date();
   return localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + n));
+}
+
+/** The coming Monday, as YYYY-MM-DD. On a Monday, that's the next one. */
+export const nextMonday = () => dateIn((8 - new Date().getDay()) % 7 || 7);
+
+/** "Monday, Jan 4", so it's clear which one. */
+export function mondayLabel(): string {
+  const [year, month, day] = nextMonday().split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  return `Monday, ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 }
 
 function localDate(date: Date): string {
@@ -268,9 +280,12 @@ export function closedAtLabel(item: Item, prTracking: boolean): string {
   return `${label} at ${timeLabel(`${at.getHours()}:${at.getMinutes()}`)}`;
 }
 
+/** The day the PR of an item in review was opened, as YYYY-MM-DD. */
+export const prOpenedOn = (item: Item) => localDate(new Date(item.completedAt!));
+
 /** How long the PR of an item in review has been open. */
 export function prSinceLabel(item: Item): string {
-  const day = localDate(new Date(item.completedAt!));
+  const day = prOpenedOn(item);
   return day === dateIn(0) ? "PR opened today" : `PR open since ${dayInText(day)}`;
 }
 

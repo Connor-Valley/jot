@@ -68,6 +68,9 @@ const settingsOpen = ref(false);
 const newList = ref<string | null>(null);
 const newListInput = ref<HTMLInputElement>();
 const columns = useColumns();
+/** Whether "Completed today" is unfolded, which is kept for the next launch. */
+const completedShown = ref(localStorage.getItem("completedShown") === "true");
+watch(completedShown, (on) => localStorage.setItem("completedShown", String(on)));
 const { collapsed } = columns;
 
 /** The latest new item. Its id is 0 until there's text to save. */
@@ -178,6 +181,11 @@ function details(item: Item): { text: string; pastDue?: boolean }[] {
   }
   return parts;
 }
+
+/** The items the arrow keys go through. */
+const listed = computed(() =>
+  view.value === "today" && !completedShown.value ? openItems.value : items.value,
+);
 
 /** Today also lists what was finished today, after these. */
 const openItems = computed(() =>
@@ -520,8 +528,8 @@ function undoRemove() {
 
 // Where the selection is in the list, kept when the selected item leaves it.
 let position = 0;
-watch([selected, items], () => {
-  const index = items.value.findIndex((i) => i.id === selected.value?.id);
+watch([selected, listed], () => {
+  const index = listed.value.findIndex((i) => i.id === selected.value?.id);
   if (index >= 0) position = index;
 });
 
@@ -543,10 +551,10 @@ async function select(item: Item | undefined) {
 }
 
 function step(by: 1 | -1) {
-  const list = items.value;
-  const listed = list.some((i) => i.id === selected.value?.id);
+  const list = listed.value;
+  const isListed = list.some((i) => i.id === selected.value?.id);
   // If the selected item has left the list, the next one is now in its place.
-  const next = !selected.value ? 0 : listed || by < 0 ? position + by : position;
+  const next = !selected.value ? 0 : isListed || by < 0 ? position + by : position;
   select(list[Math.max(0, Math.min(next, list.length - 1))]);
 }
 
@@ -669,7 +677,20 @@ function setPr(item: Item, step: PrStep) {
   });
 }
 
-const RESCHEDULE_KEYS: Record<string, Reschedule> = { t: "today", m: "tomorrow", l: "later" };
+/** Changes the day a PR was opened. It stays selected, also if that takes it off Today. */
+function setPrOpened(item: Item, date: string) {
+  run(async () => {
+    const wasListed = items.value.some((i) => i.id === item.id);
+    const updated = await api.setPrOpened(item.id, date);
+    if (selected.value?.id === item.id) selected.value = updated;
+    await load();
+    const isListed = items.value.some((i) => i.id === item.id);
+    if (wasListed && !isListed) movedItem.value = updated;
+    else if (isListed && movedItem.value?.id === item.id) movedItem.value = null;
+  });
+}
+
+const RESCHEDULE_KEYS: Record<string, Reschedule> = { t: "today", m: "tomorrow", n: "monday", l: "later" };
 
 function onKeydown(e: KeyboardEvent) {
   if (e.isComposing || e.keyCode === 229) return;
@@ -964,8 +985,19 @@ onUnmounted(() => {
           <li class="selected blank">New item</li>
         </ul>
         <section v-for="(group, i) in groups" :key="group.label">
-          <h2 v-if="group.label">{{ group.label }}</h2>
-          <ul>
+          <h2 v-if="view === 'today' && group.label">
+            <button
+              type="button"
+              class="fold"
+              :aria-expanded="completedShown"
+              @click="completedShown = !completedShown"
+            >
+              {{ group.label }} <span class="count">{{ group.items.length }}</span>
+              <AppIcon name="down" :size="14" :weight="2.8" />
+            </button>
+          </h2>
+          <h2 v-else-if="group.label">{{ group.label }}</h2>
+          <ul v-if="completedShown || view !== 'today' || !group.label">
             <li v-if="blankPlace === 'later' && i === groups.length - 1" class="selected blank">New item</li>
             <li
               v-for="item in group.items"
@@ -1070,6 +1102,7 @@ onUnmounted(() => {
       @save="(edit, moved) => save(shown!.id, edit, moved)"
       @close="(closedAs) => close(shown!.id, closedAs)"
       @pr="(step) => setPr(shown!, step)"
+      @pr-opened="(date) => setPrOpened(shown!, date)"
       @profile="(id) => moveToProfile(shown!, id)"
       @remove="remove(shown!)"
       @toggle-expanded="setExpanded(!expanded)"

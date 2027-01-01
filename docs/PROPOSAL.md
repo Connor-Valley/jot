@@ -72,7 +72,7 @@ How I actually work (observed from a couple weeks of notes):
 - The digest and menu bar count cover the open profile, plus one line such as "2 for today in Personal". Alarms ring whichever profile is open.
 
 ### Scheduling shortcuts (main window, item selected)
-- `T` today, `M` tomorrow (for end-of-day planning), `D` pick a date, `W` toggle waiting, `L` move to later, `Cmd+Enter` complete.
+- `T` today, `M` tomorrow (for end-of-day planning), `N` next Monday, `D` pick a date, `W` toggle waiting, `L` move to later, `Cmd+Enter` complete.
 
 ### Daily digest
 - Jot opens a summary each morning at a configurable time (default 9:00), and with `Cmd+Shift+U`: missed due dates, today's items, and anything waiting.

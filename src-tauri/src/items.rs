@@ -94,16 +94,24 @@ pub enum View {
 pub enum Day {
     Today,
     Tomorrow,
+    Monday,
 }
 
 impl Day {
-    /// A modifier for SQLite's `date()`.
-    fn offset(self) -> &'static str {
+    /// The local date, in SQL.
+    fn sql(self) -> &'static str {
         match self {
-            Day::Today => "+0 days",
-            Day::Tomorrow => "+1 day",
+            Day::Today => TODAY,
+            Day::Tomorrow => "date('now', 'localtime', '+1 day')",
+            // The next one, so a week away on a Monday.
+            Day::Monday => "date('now', 'localtime', '+1 day', 'weekday 1')",
         }
     }
+}
+
+/// The date to save for a day that may not be picked.
+fn day_sql(day: Option<Day>) -> &'static str {
+    day.map_or("NULL", Day::sql)
 }
 
 /// What the scheduling shortcuts can do to an item.
@@ -112,6 +120,7 @@ impl Day {
 pub enum Reschedule {
     Today,
     Tomorrow,
+    Monday,
     Later,
     ToggleWaiting,
 }
@@ -421,14 +430,15 @@ pub fn create(conn: &Connection, title: &str, view: View) -> Result<Item> {
     let profile = open_profile(conn)?;
     check_list(conn, list_id, profile)?;
     arranged(conn, || {
-        // date() with a NULL modifier is NULL, which is what an undated item needs.
         conn.execute(
-            "INSERT INTO items (title, kind, show_on, waiting, later, list_id, profile_id)
-         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5, ?6, ?7)",
+            &format!(
+                "INSERT INTO items (title, kind, show_on, waiting, later, list_id, profile_id)
+                 VALUES (?1, ?2, {}, ?3, ?4, ?5, ?6)",
+                day_sql(day)
+            ),
             params![
                 title,
                 kind,
-                day.map(Day::offset),
                 view == View::Waiting,
                 view == View::Later,
                 list_id,
@@ -454,9 +464,12 @@ pub fn capture(
     check_list(conn, list_id, profile)?;
     arranged(conn, || {
         conn.execute(
-            "INSERT INTO items (title, notes, show_on, list_id, profile_id)
-         VALUES (?1, ?2, date('now', 'localtime', ?3), ?4, ?5)",
-            params![title, notes, day.map(Day::offset), list_id, profile],
+            &format!(
+                "INSERT INTO items (title, notes, show_on, list_id, profile_id)
+                 VALUES (?1, ?2, {}, ?3, ?4)",
+                day_sql(day)
+            ),
+            params![title, notes, list_id, profile],
         )
         .map_err(err)?;
         get(conn, conn.last_insert_rowid())
@@ -538,7 +551,8 @@ pub fn reschedule(conn: &Connection, id: i64, change: Reschedule) -> Result<Item
     let set = match change {
         // One that's already there keeps the day it was put on the list.
         Reschedule::Today => format!("show_on = min(ifnull(show_on, {TODAY}), {TODAY}), later = 0"),
-        Reschedule::Tomorrow => "show_on = date('now', 'localtime', '+1 day'), later = 0".into(),
+        Reschedule::Tomorrow => format!("show_on = {}, later = 0", Day::Tomorrow.sql()),
+        Reschedule::Monday => format!("show_on = {}, later = 0", Day::Monday.sql()),
         // One in a list goes back to just being there.
         Reschedule::Later => "show_on = NULL, alarm_time = NULL, later = list_id IS NULL".into(),
         // Waiting takes it off Today. A later day stays, to bring it back.
@@ -599,6 +613,33 @@ pub fn set_pr(conn: &Connection, id: i64, state: PrState) -> Result<Item> {
         )
         .map_err(err)?;
         get(conn, id)
+    })
+}
+
+/// Changes the day the PR of an item in review was opened, for one that was added later.
+pub fn set_pr_opened(conn: &Connection, id: i64, date: &str) -> Result<Item> {
+    if !get(conn, id)?.in_review {
+        return Err("That item has no open PR.".into());
+    }
+    let Some(date) = clean_date(conn, Some(date.into()))? else {
+        return Err("Pick the day the PR was opened.".into());
+    };
+    arranged(conn, || {
+        // The time of day stays, and so does the order of ones from the same day.
+        let changed = conn
+            .execute(
+                &format!(
+                    "UPDATE items SET updated_at = {NOW}, completed_at = strftime('%Y-%m-%dT%H:%M:%fZ',
+                         ?2 || strftime(' %H:%M:%f', completed_at, 'localtime'), 'utc')
+                     WHERE id = ?1 AND ?2 <= {TODAY}"
+                ),
+                params![id, date],
+            )
+            .map_err(err)?;
+        match changed {
+            0 => Err("A PR can't have been opened in the future.".into()),
+            _ => get(conn, id),
+        }
     })
 }
 
@@ -774,6 +815,87 @@ mod tests {
         let next = list(&conn, View::Later).unwrap().remove(0);
         assert_eq!(next.show_on, Some(day(&conn, "+1 day")));
         assert!(capture(&conn, " ", "notes only", None, None, 1).is_err());
+    }
+
+    #[test]
+    fn monday_is_always_the_coming_one() {
+        let conn = db();
+        let monday: String = conn
+            .query_row(
+                "SELECT date('now', 'localtime', '+' || CASE strftime('%w', 'now', 'localtime')
+                     WHEN '0' THEN 1 ELSE 8 - strftime('%w', 'now', 'localtime') END || ' days')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        // The same sum, on each day of a week that starts on a Monday.
+        for (day, expected) in [
+            ("04", "11"),
+            ("05", "11"),
+            ("09", "11"),
+            ("10", "11"),
+            ("11", "18"),
+        ] {
+            let sql = Day::Monday
+                .sql()
+                .replace("'now', 'localtime'", &format!("'2027-01-{day}'"));
+            let found: String = conn
+                .query_row(&format!("SELECT {sql}"), [], |r| r.get(0))
+                .unwrap();
+            assert_eq!(found, format!("2027-01-{expected}"));
+        }
+
+        let captured = capture(&conn, "captured", "", Some(Day::Monday), None, 1).unwrap();
+        let moved = create(&conn, "moved", View::Today).unwrap();
+        let moved = reschedule(&conn, moved.id, Reschedule::Monday).unwrap();
+        assert_eq!(captured.show_on.as_ref(), Some(&monday));
+        assert_eq!(moved.show_on.as_ref(), Some(&monday));
+        assert_eq!(titles(&conn, View::Later), ["captured", "moved"]);
+
+        // That morning, both are back.
+        conn.execute_batch("UPDATE items SET show_on = date('now', 'localtime')")
+            .unwrap();
+        assert_eq!(titles(&conn, View::Today), ["captured", "moved"]);
+        assert_eq!(titles(&conn, View::Digest), ["captured", "moved"]);
+    }
+
+    #[test]
+    fn the_day_a_pr_was_opened_can_be_changed() {
+        let conn = db();
+        crate::sidebar::set_pr_tracking(&conn, true).unwrap();
+        let item = create(&conn, "task", View::Today).unwrap();
+        assert!(set_pr_opened(&conn, item.id, &day(&conn, "-3 days")).is_err());
+
+        let item = set_pr(&conn, item.id, PrState::Open).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["task"]);
+        let moved = set_pr_opened(&conn, item.id, &day(&conn, "-3 days")).unwrap();
+        let local = |at: &Option<String>, format: &str| -> String {
+            conn.query_row(
+                "SELECT strftime(?1, ?2, 'localtime')",
+                params![format, at],
+                |r| r.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(
+            local(&moved.completed_at, "%Y-%m-%d"),
+            day(&conn, "-3 days")
+        );
+        assert_eq!(
+            local(&moved.completed_at, "%H:%M:%f"),
+            local(&item.completed_at, "%H:%M:%f")
+        );
+        assert!(moved.in_review);
+        // It wasn't crossed off today after all.
+        assert!(titles(&conn, View::Today).is_empty());
+        assert_eq!(titles(&conn, View::Review), ["task"]);
+
+        for wrong in [day(&conn, "+1 day"), "nonsense".into(), String::new()] {
+            assert!(set_pr_opened(&conn, item.id, &wrong).is_err());
+        }
+        // Back to today, as often as it takes.
+        set_pr_opened(&conn, item.id, &day(&conn, "+0 days")).unwrap();
+        assert_eq!(titles(&conn, View::Today), ["task"]);
     }
 
     /// An item on Today since `show_on` days from now, due `due_on` days from now.

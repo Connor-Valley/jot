@@ -5,6 +5,18 @@
   font: 500 14.5px/1.4 var(--font);
   color: var(--text);
   background: var(--bg);
+  /* Dragging the window or a double click shouldn't highlight headings and labels. */
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+.cm-content,
+.error {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 * {
@@ -114,6 +126,11 @@ input[type="checkbox"]:checked::before {
   position: fixed;
   inset: 0 0 auto;
   z-index: 1;
+  height: 30px;
+}
+
+/* The page scrolls under it here. */
+.settings .drag-strip {
   height: 14px;
 }
 
@@ -358,14 +375,17 @@ nav button:focus-visible {
 /* Filled in, so it isn't taken for a list. */
 .collapsed .switcher {
   align-self: center;
-  width: 35px;
+  width: 36px;
+  height: 36px;
 }
 
 .collapsed .switcher .initial {
   display: grid;
   place-items: center;
-  width: 31px;
-  height: 31px;
+  /* Even sizes and a letter without the space around it, so it's exactly in the middle. */
+  width: 32px;
+  height: 32px;
+  text-box: trim-both cap alphabetic;
   border: 2.5px solid currentColor;
   border-radius: 16px;
 }
@@ -487,6 +507,24 @@ h2 {
   color: var(--muted);
 }
 
+/* The heading that shows or hides what was finished today. */
+.fold {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+
+.fold:hover {
+  color: var(--text);
+}
+
+.fold[aria-expanded="false"] .icon {
+  rotate: -90deg;
+}
+
 .list {
   flex: 1;
   padding: 3px 14px 16px 18px;
@@ -515,12 +553,6 @@ li:hover {
 
 li.selected {
   box-shadow: 0 0 0 2.5px var(--accent);
-}
-
-/* Dragging a row shouldn't select its text. */
-li button {
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 li.dragging {
@@ -1045,9 +1077,13 @@ input.switch[type="checkbox"]:checked::before {
   align-items: center;
   margin: -3px -8px;
   padding: 3px 8px;
-  font-weight: 800;
-  color: var(--text);
+  font-weight: 700;
   border-radius: 12px;
+}
+
+.where .day:hover,
+.where .opened:hover {
+  color: var(--text);
 }
 
 .closed-mark {
@@ -1147,6 +1183,23 @@ input.switch[type="checkbox"]:checked::before {
 .wide input {
   flex: 1;
   min-width: 0;
+}
+
+/* Reads as a line of text until it's used. */
+.field.quiet {
+  min-height: 26px;
+  margin: 0 -8px;
+  padding: 0 8px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.field.quiet:not(:hover, :focus-within) {
+  background: none;
+}
+
+.field.quiet input {
+  color: var(--text);
 }
 
 /* The floating bar under an item, and its menus */
@@ -1312,6 +1365,8 @@ input.switch[type="checkbox"]:checked::before {
   display: flex;
   flex: 1;
   min-height: 0;
+  font-weight: 400;
+  line-height: 1.55;
 }
 
 .notes .cm-editor {
@@ -1325,12 +1380,59 @@ input.switch[type="checkbox"]:checked::before {
 }
 
 .notes .cm-content {
-  padding: 18px 0 90px;
-  caret-color: var(--text);
+  padding: 20px 0 90px;
+  cursor: text;
+  /* editor.ts draws one that's as tall as the text. */
+  caret-color: transparent;
+}
+
+.notes .cm-cursor {
+  margin-left: -0.75px;
+  border-left: 1.5px solid var(--text);
 }
 
 .notes .cm-line {
   padding: 0;
+}
+
+/* Space above each line by what it is. Nothing is added to the note itself. */
+.notes .cm-line + .cm-line {
+  padding-top: 8px;
+}
+
+.notes .cm-line + .cm-item {
+  padding-top: 6px;
+}
+
+/* A list right under a paragraph, and a paragraph right under a list. */
+.notes .cm-line:not(.cm-item, .cm-hang, .cm-blank) + .cm-item,
+.notes .cm-hang + .cm-line:not(.cm-hang) {
+  padding-top: 11px;
+}
+
+.notes .cm-line + .cm-heading {
+  padding-top: 16px;
+}
+
+.notes .cm-blank + .cm-heading {
+  padding-top: 2px;
+}
+
+/* The space is above the block, not inside it. */
+.notes .cm-line:not(.cm-code, .cm-blank):has(+ .cm-code) {
+  padding-bottom: 8px;
+}
+
+/* More lines of the same item or quote, and blank lines, which are space already. */
+.notes .cm-line + .cm-hang:not(.cm-item),
+.notes .cm-quote + .cm-quote:not(.cm-item) {
+  padding-top: 2px;
+}
+
+.notes .cm-line + .cm-blank,
+.notes .cm-blank + .cm-line:not(.cm-heading),
+.notes .cm-line + .cm-code {
+  padding-top: 0;
 }
 
 .notes .cm-placeholder {
@@ -1343,7 +1445,7 @@ input.switch[type="checkbox"]:checked::before {
   text-indent: calc(-1 * var(--hang));
 }
 
-.notes .cm-tabs {
+.notes .cm-indent {
   display: inline-block;
   overflow: hidden;
   text-indent: 0;
@@ -1358,14 +1460,21 @@ input.switch[type="checkbox"]:checked::before {
   margin: 0 8px 0 0;
   border-width: 2px;
   border-radius: 6px;
-  vertical-align: -3px;
+  /* Not by its baseline, which the tick changes. */
+  vertical-align: middle;
+  translate: 0 -1px;
 }
 
 .notes .cm-done {
   color: var(--muted);
 }
 
+/* editor.ts counts on this width. */
 .notes .cm-bullet {
+  display: inline-block;
+  width: 16px;
+  padding-left: 4px;
+  text-indent: 0;
   color: var(--muted);
 }
 
@@ -1395,6 +1504,7 @@ input.switch[type="checkbox"]:checked::before {
   padding: 0 16px;
   font-family: var(--mono);
   font-size: 12.5px;
+  line-height: 1.5;
   background: var(--field);
 }
 
