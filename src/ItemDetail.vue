@@ -61,12 +61,10 @@ const menu = ref<"" | "when" | "list" | "more">("");
 /** Whether the date menu was opened from the day under the title. */
 const underDay = ref(false);
 const dateInput = ref<HTMLInputElement>();
-const openedInput = ref<HTMLInputElement>();
 const dueInput = ref<HTMLInputElement>();
 const alarmField = ref<HTMLInputElement>();
 /** Shows a date or alarm field that is otherwise hidden, after its button. */
 const pickingDate = ref(false);
-const pickingOpened = ref(false);
 const addingDue = ref(false);
 const addingAlarm = ref(false);
 /** The name being typed for a new list to put it in, or null while there isn't one. */
@@ -235,7 +233,7 @@ function clearDate() {
   setDate("");
 }
 
-async function openPicker(input: HTMLInputElement | undefined) {
+function openPicker(input: HTMLInputElement | undefined) {
   input?.focus();
   try {
     input?.showPicker();
@@ -248,16 +246,16 @@ async function pickDate() {
   menu.value = "";
   pickingDate.value = true;
   await nextTick();
-  await openPicker(dateInput.value);
+  openPicker(dateInput.value);
 }
 
-async function pickOpened() {
-  pickingOpened.value = true;
-  await nextTick();
-  await openPicker(openedInput.value);
-}
+/** Whether the day is being typed, so it isn't finished after the first change. */
+const typingOpened = ref(false);
 
-function setOpened(date: string) {
+function setOpened(e: Event) {
+  const date = valueOf(e);
+  // Leaving the field closes its calendar.
+  if (!typingOpened.value) (e.target as HTMLInputElement).blur();
   // While a year is being typed, it's a date long ago.
   if (date > "2000" && date <= dateIn(0) && date !== prOpenedOn(props.item)) emit("prOpened", date);
 }
@@ -485,9 +483,20 @@ defineExpose({
         {{ where }}
       </button>
       <span v-if="isToday && sinceLabel(item)">{{ sinceLabel(item) }}</span>
-      <button v-if="item.inReview" type="button" class="opened" title="Change the day it was opened" @click="pickOpened">
+      <!-- The date field is there but see-through, so its calendar opens from the text. -->
+      <label v-if="item.inReview" class="opened" title="Change the day it was opened">
         {{ prSinceLabel(item) }}
-      </button>
+        <input
+          :value="prOpenedOn(item)"
+          type="date"
+          aria-label="Day the PR was opened"
+          :max="dateIn(0)"
+          @click="openPicker($event.target as HTMLInputElement)"
+          @pointerdown="typingOpened = false"
+          @keydown="typingOpened = true"
+          @change="setOpened"
+        />
+      </label>
       <span v-if="prTracking && item.prState === 'changesRequested'">Changes requested</span>
       <span v-if="listName && listName !== where">{{ listName }}</span>
       <PopMenu
@@ -517,21 +526,6 @@ defineExpose({
           <input ref="dateInput" :value="draft.showOn" type="date" @change="setDate(valueOf($event))" />
         </label>
         <button type="button" aria-label="Close" @click="pickingDate = false">
-          <AppIcon name="close" :size="14" :weight="3" />
-        </button>
-      </span>
-      <span v-if="item.inReview && pickingOpened" class="field">
-        <label>
-          PR opened
-          <input
-            ref="openedInput"
-            :value="prOpenedOn(item)"
-            type="date"
-            :max="dateIn(0)"
-            @change="setOpened(valueOf($event))"
-          />
-        </label>
-        <button type="button" aria-label="Close" @click="pickingOpened = false">
           <AppIcon name="close" :size="14" :weight="3" />
         </button>
       </span>

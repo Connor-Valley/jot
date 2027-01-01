@@ -1082,8 +1082,22 @@ input.switch[type="checkbox"]:checked::before {
 }
 
 .where .day:hover,
-.where .opened:hover {
+.where .opened:hover,
+.where .opened:focus-within {
   color: var(--text);
+}
+
+.where .opened {
+  position: relative;
+}
+
+.where .opened input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  opacity: 0;
 }
 
 .closed-mark {

@@ -97,7 +97,7 @@
 - Known limitation, accepted by Connor: the capture window doesn't appear over full-screen apps. Now that it's a panel it might, but that hasn't been tried.
 - Space between lines in notes comes only from CSS padding, by what each line is (`cm-item`, `cm-heading`, `cm-blank`). Nested list items start under the text of the one they're in, whatever their spaces. `editor.ts` draws its own cursor, because the browser's is as tall as the line.
 - "Completed today" is folded at first, and the choice is kept in `localStorage` (`completedShown`). The arrow keys skip it while it's folded.
-- Clicking "PR opened today" changes the day, which is the date part of `completed_at`. A PR from an earlier day isn't under "Completed today".
+- Clicking "PR opened today" opens a calendar right there, from a see-through date field over the text, and it closes once a day is picked (Connor didn't want a separate field for it). The day is the date part of `completed_at`. A PR from an earlier day isn't under "Completed today".
 - Only text fields, notes and error messages can be selected, so moving the window never highlights a heading.
 - A Focus such as Do Not Disturb or Sleep hides Jot's banners unless Jot is allowed in that Focus. The notification still lands in Notification Center.
 - Not tested automatically: the physical hotkeys, the menu bar icon, real notifications and clicking them, the date picker popup, a clicked link (or the PR's button) reaching the browser, `Cmd+Z` from a real keyboard, opening Jot from Applications, and the window reopening after `Cmd+Q` or on a second screen.
