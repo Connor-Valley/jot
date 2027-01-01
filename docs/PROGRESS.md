@@ -25,7 +25,7 @@
 - [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31
 - [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31
 - [x] Everyday fixes: window dragging, quick capture on its own, calmer notes, the cursor and checkboxes in notes, "Completed today" folds, Monday, the day a PR was opened. Tried and approved by Connor on 2027-01-01
-- [ ] Self-updating: Jot downloads a new version and offers "Update ready" by the settings icon. Built, but off until `plugins.updater` is in the Tauri config. A test app updated itself in Applications on 2027-01-01. Connor tried the update window on 2027-01-01 and approved it. Next: Connor makes the real signing key
+- [ ] Self-updating: Jot downloads a new version and offers "Update ready" by the settings icon. A test app updated itself in Applications on 2027-01-01. Connor tried the update window on 2027-01-01 and approved it. The real signing key is made, and GitHub has it. Next: the first release with it, which everyone installs by hand
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
