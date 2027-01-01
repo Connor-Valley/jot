@@ -151,6 +151,10 @@ export const api = {
   remove: (id: number, undoable: boolean) => invoke<void>("delete_item", { id, undoable }),
   /** Brings back the item deleted last, or null if there's none. Jot forgets them when it quits. */
   undoDelete: () => invoke<Item | null>("undo_delete"),
+  /** The new version that's ready to install, if any. */
+  readyUpdate: () => invoke<string | null>("ready_update"),
+  /** Restarts Jot, so it only comes back if something went wrong. */
+  installUpdate: () => invoke<void>("install_update"),
 };
 
 /** Gives the window a profile's color, and remembers it so the next launch starts with it. */

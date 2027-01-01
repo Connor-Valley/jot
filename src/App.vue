@@ -812,11 +812,30 @@ function showAlarm(itemId: number | null) {
   });
 }
 
+/** The new version that's downloaded and ready to install. */
+const update = ref<string | null>(null);
+const updating = ref(false);
+
+/** Jot restarts right after, so this waits for what's still being saved. */
+function installUpdate() {
+  updating.value = true;
+  run(async () => {
+    try {
+      await api.installUpdate();
+    } catch (e) {
+      updating.value = false;
+      throw e;
+    }
+  });
+}
+
 // Coming back to the window the next morning should show the new day.
 let listeners: Promise<UnlistenFn>[] = [];
 let dayTimer = 0;
 onMounted(() => {
   refresh();
+  // In case it was ready before this could hear about it.
+  run(async () => void (update.value ??= await api.readyUpdate()));
   // So should a window that was left in front overnight.
   let day = dateIn(0);
   dayTimer = window.setInterval(() => {
@@ -831,6 +850,7 @@ onMounted(() => {
     // Sent when quick capture saves an item.
     listen("items-changed", refresh),
     listen("show-digest", showDigest),
+    listen<string>("update-ready", (e) => (update.value = e.payload)),
     listen<number | null>("alarm-clicked", (e) => showAlarm(e.payload)),
     listen<string[]>("alarms-rang", (e) => {
       notice.value = `Alarm: ${e.payload.join(", ")}`;
@@ -847,7 +867,13 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="app" :class="{ expanded, collapsed, settings: settingsOpen }" :style="columns.style.value">
+  <!-- Nothing can be typed while it's updating, because it wouldn't be saved. -->
+  <div
+    class="app"
+    :class="{ expanded, collapsed, settings: settingsOpen }"
+    :style="columns.style.value"
+    :inert="updating"
+  >
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
@@ -915,6 +941,17 @@ onUnmounted(() => {
           @click="toggleSettings"
         >
           <AppIcon name="settings" :size="18" :weight="2.2" />
+        </button>
+        <button
+          v-if="update"
+          type="button"
+          class="update"
+          :aria-label="`Install Jot ${update} and restart`"
+          :title="`Install Jot ${update} and restart`"
+          @click="installUpdate"
+        >
+          <AppIcon v-if="collapsed" name="update" :size="18" :weight="2.2" />
+          <template v-else>{{ updating ? "Updating…" : "Update ready" }}</template>
         </button>
         <button
           type="button"

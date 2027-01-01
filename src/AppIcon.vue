@@ -21,6 +21,7 @@ const PATHS = {
   check: "M5 12.5l4.5 4.5L19 7.5",
   more: "M5.5 12h.01M12 12h.01M18.5 12h.01",
   down: "M7 10l5 5 5-5",
+  update: "M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14",
   back: "M14 7l-5 5 5 5",
   close: "M7 7l10 10M17 7L7 17",
 };

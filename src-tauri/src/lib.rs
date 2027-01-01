@@ -8,6 +8,7 @@ mod profiles;
 mod reminders;
 mod sidebar;
 mod tray;
+mod updates;
 
 use std::sync::{Mutex, MutexGuard};
 
@@ -239,6 +240,7 @@ pub fn run() {
             capture::setup(app)?;
             tray::setup(app)?;
             reminders::setup(app)?;
+            updates::setup(app)?;
             if cfg!(debug_assertions) {
                 if let Some(main) = app.get_webview_window("main") {
                     main.set_title("Jot (dev)")?;
@@ -291,7 +293,9 @@ pub fn run() {
             delete_item,
             undo_delete,
             capture_item,
-            hide_capture
+            hide_capture,
+            updates::ready_update,
+            updates::install_update
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
