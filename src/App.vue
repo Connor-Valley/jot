@@ -33,6 +33,7 @@ import {
   type ClosedAs,
   type Item,
   type ItemEdit,
+  type NewVersion,
   type Profile,
   type PrStep,
   type Reschedule,
@@ -40,6 +41,8 @@ import {
   type View,
 } from "./items";
 import SidebarSettings from "./SidebarSettings.vue";
+import UpdateDialog from "./UpdateDialog.vue";
+import UpdateSettings from "./UpdateSettings.vue";
 
 const view = ref<View>("today");
 const items = ref<Item[]>([]);
@@ -693,6 +696,8 @@ function setPrOpened(item: Item, date: string) {
 const RESCHEDULE_KEYS: Record<string, Reschedule> = { t: "today", m: "tomorrow", n: "monday", l: "later" };
 
 function onKeydown(e: KeyboardEvent) {
+  // The shortcuts are for what's behind it.
+  if (updateOpen.value) return;
   if (e.isComposing || e.keyCode === 229) return;
   if (e.repeat && !e.key.startsWith("Arrow")) return;
   const target = e.target as HTMLElement;
@@ -813,18 +818,27 @@ function showAlarm(itemId: number | null) {
 }
 
 /** The new version that's downloaded and ready to install. */
-const update = ref<string | null>(null);
-const updating = ref(false);
+const update = ref<NewVersion | null>(null);
+/** Whether the window that says what's in it is open. */
+const updateOpen = ref(false);
+const installing = ref(false);
+const updateError = ref("");
+
+function showUpdate() {
+  updateError.value = "";
+  updateOpen.value = true;
+}
 
 /** Jot restarts right after, so this waits for what's still being saved. */
 function installUpdate() {
-  updating.value = true;
+  installing.value = true;
+  updateError.value = "";
   run(async () => {
     try {
       await api.installUpdate();
     } catch (e) {
-      updating.value = false;
-      throw e;
+      installing.value = false;
+      updateError.value = String(e);
     }
   });
 }
@@ -850,7 +864,7 @@ onMounted(() => {
     // Sent when quick capture saves an item.
     listen("items-changed", refresh),
     listen("show-digest", showDigest),
-    listen<string>("update-ready", (e) => (update.value = e.payload)),
+    listen<NewVersion>("update-ready", (e) => (update.value = e.payload)),
     listen<number | null>("alarm-clicked", (e) => showAlarm(e.payload)),
     listen<string[]>("alarms-rang", (e) => {
       notice.value = `Alarm: ${e.payload.join(", ")}`;
@@ -867,13 +881,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <!-- Nothing can be typed while it's updating, because it wouldn't be saved. -->
-  <div
-    class="app"
-    :class="{ expanded, collapsed, settings: settingsOpen }"
-    :style="columns.style.value"
-    :inert="updating"
-  >
+  <div class="app" :class="{ expanded, collapsed, settings: settingsOpen }" :style="columns.style.value">
     <!-- The window has no title bar of its own, so its edges move it. -->
     <div class="drag-strip" data-tauri-drag-region />
     <nav aria-label="Views" data-tauri-drag-region="deep">
@@ -946,12 +954,12 @@ onUnmounted(() => {
           v-if="update"
           type="button"
           class="update"
-          :aria-label="`Install Jot ${update} and restart`"
-          :title="`Install Jot ${update} and restart`"
-          @click="installUpdate"
+          :aria-label="`Jot ${update.version} is ready. See what’s new`"
+          :title="`See what’s new in Jot ${update.version}`"
+          @click="showUpdate"
         >
           <AppIcon v-if="collapsed" name="update" :size="18" :weight="2.2" />
-          <template v-else>{{ updating ? "Updating…" : "Update ready" }}</template>
+          <template v-else>Update ready</template>
         </button>
         <button
           type="button"
@@ -1015,6 +1023,9 @@ onUnmounted(() => {
           @rename="(id, name) => changeSidebar(() => api.renameProfile(id, name))"
           @remove="(id, name) => changeSidebar(() => api.deleteProfile(id, name))"
         />
+        <template #end>
+          <UpdateSettings :update="update" @found="(found) => (update = found)" @show="showUpdate" />
+        </template>
       </SidebarSettings>
       <div v-else class="list">
         <p v-if="loaded && !openItems.length && !isBlank" class="empty">{{ emptyText(view) }}</p>
@@ -1171,6 +1182,14 @@ onUnmounted(() => {
       @dblclick="columns.reset(divider)"
       @keydown.left.stop.prevent="columns.nudge(divider, -1)"
       @keydown.right.stop.prevent="columns.nudge(divider, 1)"
+    />
+    <UpdateDialog
+      v-if="update && updateOpen"
+      :update="update"
+      :installing="installing"
+      :error="updateError"
+      @install="installUpdate"
+      @close="updateOpen = false"
     />
   </div>
 </template>

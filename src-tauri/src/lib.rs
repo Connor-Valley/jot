@@ -295,6 +295,7 @@ pub fn run() {
             capture_item,
             hide_capture,
             updates::ready_update,
+            updates::check_for_update,
             updates::install_update
         ])
         .build(tauri::generate_context!())

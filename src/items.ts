@@ -72,6 +72,15 @@ export interface Profile {
   items: number;
 }
 
+/** An update that's downloaded and can be installed. */
+export interface NewVersion {
+  version: string;
+  /** The version that's running now. */
+  current: string;
+  /** Its release notes, in markdown. */
+  notes: string | null;
+}
+
 export type Reschedule = Day | "later" | "toggleWaiting";
 
 const BUILT_IN: Record<BuiltIn, { label: string; empty: string }> = {
@@ -152,7 +161,9 @@ export const api = {
   /** Brings back the item deleted last, or null if there's none. Jot forgets them when it quits. */
   undoDelete: () => invoke<Item | null>("undo_delete"),
   /** The new version that's ready to install, if any. */
-  readyUpdate: () => invoke<string | null>("ready_update"),
+  readyUpdate: () => invoke<NewVersion | null>("ready_update"),
+  /** Looks for a new version now and downloads it. Null means this is the latest. */
+  checkForUpdate: () => invoke<NewVersion | null>("check_for_update"),
   /** Restarts Jot, so it only comes back if something went wrong. */
   installUpdate: () => invoke<void>("install_update"),
 };

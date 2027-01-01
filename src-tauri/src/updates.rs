@@ -5,6 +5,7 @@
 
 use std::{fs, path::PathBuf, sync::Mutex, thread, time::Duration};
 
+use serde::Serialize;
 use tauri::{App, AppHandle, Emitter, Manager, State, async_runtime};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
@@ -25,16 +26,41 @@ struct Ready {
     bytes: Vec<u8>,
 }
 
+impl Ready {
+    fn version(&self) -> NewVersion {
+        NewVersion {
+            version: self.update.version.clone(),
+            current: self.update.current_version.clone(),
+            notes: self.update.body.clone(),
+        }
+    }
+}
+
+#[derive(Clone, Serialize)]
+pub struct NewVersion {
+    version: String,
+    current: String,
+    notes: Option<String>,
+}
+
 #[derive(Default)]
-pub struct Updates(Mutex<Option<Ready>>);
+pub struct Updates {
+    ready: Mutex<Option<Ready>>,
+    /// Held during a check, so the same version isn't downloaded twice at once.
+    checking: async_runtime::Mutex<()>,
+}
+
+fn enabled(app: &AppHandle) -> bool {
+    // A dev build isn't an app that could be replaced.
+    !cfg!(debug_assertions) && app.config().plugins.0.contains_key("updater")
+}
 
 pub fn setup(app: &App) -> std::result::Result<(), Box<dyn std::error::Error>> {
     app.manage(Updates::default());
     if fs::remove_file(updated_file(app.handle())?).is_ok() {
         capture::report(tray::show_main(app.handle()));
     }
-    // A dev build isn't an app that could be replaced.
-    if cfg!(debug_assertions) || !app.config().plugins.0.contains_key("updater") {
+    if !enabled(app.handle()) {
         return Ok(());
     }
     app.handle()
@@ -59,32 +85,49 @@ fn updated_file(app: &AppHandle) -> tauri::Result<PathBuf> {
 }
 
 /// Downloads a new version if there is one, and then tells the main window.
-async fn check(app: &AppHandle) -> std::result::Result<(), Box<dyn std::error::Error>> {
+async fn check(
+    app: &AppHandle,
+) -> std::result::Result<Option<NewVersion>, Box<dyn std::error::Error + Send + Sync>> {
+    let updates = app.state::<Updates>();
+    let _checking = updates.checking.lock().await;
     let updater = app.updater_builder().timeout(CHECK_TIMEOUT).build()?;
     let Some(mut update) = updater.check().await? else {
-        return Ok(());
+        return Ok(None);
     };
-    if ready_version(app)?.as_ref() == Some(&update.version) {
-        return Ok(());
+    if let Some(ready) = ready_version(app)?.filter(|r| r.version == update.version) {
+        return Ok(Some(ready));
     }
     update.timeout = Some(DOWNLOAD_TIMEOUT);
     let bytes = update.download(|_, _| {}, || {}).await?;
-    let version = update.version.clone();
-    *app.state::<Updates>().0.lock().map_err(|e| e.to_string())? = Some(Ready { update, bytes });
-    app.emit_to("main", "update-ready", version)?;
-    Ok(())
+    let ready = Ready { update, bytes };
+    let version = ready.version();
+    *updates.ready.lock().map_err(|e| e.to_string())? = Some(ready);
+    app.emit_to("main", "update-ready", &version)?;
+    Ok(Some(version))
 }
 
-fn ready_version(app: &AppHandle) -> Result<Option<String>> {
+fn ready_version(app: &AppHandle) -> Result<Option<NewVersion>> {
     let updates = app.state::<Updates>();
-    let ready = updates.0.lock().map_err(|e| e.to_string())?;
-    Ok(ready.as_ref().map(|r| r.update.version.clone()))
+    let ready = updates.ready.lock().map_err(|e| e.to_string())?;
+    Ok(ready.as_ref().map(Ready::version))
 }
 
 /// The version that's ready to install, if any.
 #[tauri::command]
-pub fn ready_update(app: AppHandle) -> Result<Option<String>> {
+pub fn ready_update(app: AppHandle) -> Result<Option<NewVersion>> {
     ready_version(&app)
+}
+
+/// Looks for a new version right away, and downloads it.
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<Option<NewVersion>> {
+    if !enabled(&app) {
+        return Err("This build of Jot doesn't update itself.".into());
+    }
+    check(&app).await.map_err(|e| {
+        eprintln!("couldn't check for updates: {e}");
+        "Couldn't check for updates. Are you online?".into()
+    })
 }
 
 /// Replaces Jot with the new version and restarts it. If that fails, Jot stays as it was.
@@ -93,7 +136,7 @@ pub fn ready_update(app: AppHandle) -> Result<Option<String>> {
 #[tauri::command]
 pub async fn install_update(app: AppHandle, updates: State<'_, Updates>) -> Result<()> {
     {
-        let ready = updates.0.lock().map_err(|e| e.to_string())?;
+        let ready = updates.ready.lock().map_err(|e| e.to_string())?;
         let Some(Ready { update, bytes }) = ready.as_ref() else {
             return Err("There's no update to install.".into());
         };
