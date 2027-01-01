@@ -22,7 +22,9 @@ const HEIGHT: f64 = 194.0;
 /// The hotkeys are these plus a letter. Dev builds add Option so they can run
 /// next to the installed app: Cmd+Shift+J installed, Cmd+Option+Shift+J in dev.
 const HOTKEY_MODIFIERS: Modifiers = if cfg!(debug_assertions) {
-    Modifiers::SUPER.union(Modifiers::SHIFT).union(Modifiers::ALT)
+    Modifiers::SUPER
+        .union(Modifiers::SHIFT)
+        .union(Modifiers::ALT)
 } else {
     Modifiers::SUPER.union(Modifiers::SHIFT)
 };
@@ -38,7 +40,7 @@ pub fn setup(app: &App) -> tauri::Result<()> {
     app.manage(OpenedFromMain::default());
 
     // Created hidden at launch so the hotkey opens it instantly.
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
+    let window = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::default())
         .title("Jot Quick Capture")
         .inner_size(WIDTH, HEIGHT)
         .resizable(false)
@@ -50,6 +52,10 @@ pub fn setup(app: &App) -> tauri::Result<()> {
         .visible_on_all_workspaces(true)
         .visible(false)
         .build()?;
+    #[cfg(target_os = "macos")]
+    unsafe {
+        crate::panel::convert(window.ns_window()?);
+    }
 
     let capture_key = Shortcut::new(Some(HOTKEY_MODIFIERS), CAPTURE_KEY);
     let digest_key = Shortcut::new(Some(HOTKEY_MODIFIERS), DIGEST_KEY);
@@ -117,10 +123,11 @@ pub fn show(app: &AppHandle) -> tauri::Result<()> {
             .store(from_main, Ordering::Relaxed);
         move_to_active_screen(app, &window)?;
     }
-    focus(app, &window)
+    // It's a panel, so this gives it the keyboard and leaves the main window where it is.
+    window.show()
 }
 
-/// Shows a window and gives it the keyboard, even if the app is hidden (Cmd+H).
+/// Brings a window forward with the keyboard, even if the app is hidden (Cmd+H).
 pub fn focus(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     #[cfg(target_os = "macos")]
     app.show()?;
@@ -147,20 +154,8 @@ pub fn hide(app: &AppHandle) -> tauri::Result<()> {
         if let Some(main) = app.get_webview_window("main") {
             main.set_focus()?;
         }
-        return Ok(());
     }
-    // Hiding the app hands focus back to the previous one. Showing it again
-    // doesn't take focus, and keeps an open main window on screen. The hide has
-    // to finish first, or it undoes the show.
-    #[cfg(target_os = "macos")]
-    {
-        app.hide()?;
-        let app = app.clone();
-        thread::spawn(move || {
-            thread::sleep(Duration::from_millis(100));
-            report(app.show());
-        });
-    }
+    // Otherwise the app that was in front never stopped being, and has the keyboard again.
     Ok(())
 }
 

@@ -2,6 +2,8 @@ mod capture;
 mod db;
 mod frame;
 mod items;
+#[cfg(target_os = "macos")]
+mod panel;
 mod profiles;
 mod reminders;
 mod sidebar;
