@@ -31,7 +31,7 @@ The link to share is always <https://github.com/Connor-Valley/jot/releases/lates
 - The version lives only in `package.json`. The app reads it from there, and the build stops if the tag doesn't match.
 - If a build fails, no release is made. Fix the problem and release the next version up.
 - The app isn't notarized, because that needs a paid Apple Developer account. That's why macOS blocks it the first time.
-- From the first version with the updater, Jot finds new releases by itself and offers to install them. People on 0.3.0 or older have to download that version by hand once.
+- From 0.4.0 on, Jot finds new releases by itself and offers to install them. People on 0.3.0 or older have to download the new version by hand once.
 
 ## The signing key
 

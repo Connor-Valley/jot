@@ -27,14 +27,15 @@ A small, fast notes and to-do app for macOS.
 - **Morning digest:** at 9:00, Jot opens a summary of any missed due dates, what's for today, open PRs and what you're waiting on.
 - **Your own lists:** for anything that isn't for today, such as hackathon ideas. They stay out of Inbox and Today until you want them there.
 - **Profiles:** keep work and personal things apart. Each profile has its own items, lists, sidebar and color, and quick capture can save to any of them.
-- **PR tracking, if you want it:** mark a task "PR open" and it waits in In review until it's merged or needs changes. It's off until you turn it on in Settings, and you set it by hand: Jot never contacts GitHub.
+- **PR tracking, if you want it:** mark a task "PR open" and it waits in In review until it's merged or needs changes. It's off until you turn it on in Settings, and you set it by hand: Jot never looks at your PRs.
 - **A place for everything else:** Waiting for things that depend on someone else, Later for someday, and Notes for things that aren't tasks.
 - **A sidebar you can change:** hide, rename and reorder what's in it, or collapse it to just icons.
 - **Markdown notes on every item:** headings, lists and checkboxes are formatted as you type, and code blocks are highlighted. Click a link to open it, or paste one over selected text to turn that text into the link.
 - **Quick delete, with Undo:** one key or the trash icon, and no "are you sure?". Undo brings it back.
 - **Optional alarms:** for the few things that need an exact time.
 - **A cat in the menu bar:** shows how many items are left today.
-- **Private:** no account and no sync. Your notes stay on your Mac.
+- **Updates itself:** when a new version is ready, Jot shows what's new and installs it when you say so.
+- **Private:** no account and no sync. Your notes stay on your Mac, and Jot only goes online to look for new versions.
 
 <div align="center">
 <picture>
@@ -52,7 +53,7 @@ Jot runs on Macs with Apple or Intel chips. You don't need a GitHub account.
 3. Open Jot from Applications. **Your Mac will block it the first time**, because Jot isn't registered with Apple. Click **Done**.
 4. Go to **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway** next to the message about Jot.
 
-The [install guide](docs/DOWNLOAD.md) explains each step in more detail, and how to update. Jot doesn't update itself.
+The [install guide](docs/DOWNLOAD.md) explains each step in more detail, and how to update. From 0.4.0 on, Jot finds new versions and offers to install them. If you have 0.3.0 or older, download the new version by hand once.
 
 ## Keyboard shortcuts
 

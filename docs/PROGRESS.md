@@ -25,7 +25,7 @@
 - [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31
 - [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31
 - [x] Everyday fixes: window dragging, quick capture on its own, calmer notes, the cursor and checkboxes in notes, "Completed today" folds, Monday, the day a PR was opened. Tried and approved by Connor on 2027-01-01
-- [ ] Self-updating: Jot downloads a new version and offers "Update ready" by the settings icon. A test app updated itself in Applications on 2027-01-01. Connor tried the update window on 2027-01-01 and approved it. The real signing key is made, and GitHub has it. Next: the first release with it, which everyone installs by hand
+- [ ] Self-updating: Jot downloads a new version and offers "Update ready" by the settings icon. A test app updated itself in Applications on 2027-01-01. Connor tried the update window on 2027-01-01 and approved it. The real signing key is made, and GitHub has it. 0.4.0 is the first release with it, which everyone installs by hand. Next: see an installed 0.4.0 update itself to the version after it
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
@@ -55,7 +55,7 @@
 - A task with a PR has a small PR icon at the right end of its row: amber with changes requested, in every view, and grey under "Completed today" while the PR is open. In review rows have the icon instead of a checkbox already. Clicking it opens the PR without selecting the task, or puts the cursor in the link field if there's no link to open. Connor didn't want a colored tag.
 - In review, the bar's Done button says Merged, and the calendar menu becomes a menu of the PR's steps, so there are no extra buttons.
 - Switching PR tracking off changes no items (`IN_REVIEW` in `items.rs` checks the setting), so they're back where they were, and switching it on again puts them back in review. Links always stay.
-- Jot never contacts GitHub. The link is only text, with a button that opens it in the browser.
+- PR tracking never contacts GitHub. The link is only text, with a button that opens it in the browser.
 - What an item was waiting on is hidden once it's finished or in review, but kept, so it's back after Reopen.
 - Everything belongs to a profile (`profile_id` on items and lists, and part of the key of `sidebar_views` and `extras`). Migration 7 put everything from before into the first one, named Work. The open profile is the one with the highest `profiles.opened` (`OPEN` in `profiles.rs`), and every view, count and list is for that one.
 - With one profile, Jot looks as it did before, apart from a Profiles section in Settings. With two or more, the heading at the top of the sidebar is the switcher, or the profile's initial when the sidebar is collapsed. Switching goes to that profile's Today.
@@ -106,7 +106,7 @@
 - The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
 - The menu bar icon's source is `src-tauri/tray-icon.svg` (a slit-eyed cat with shoulders, picked by Connor). To change it, export it to `src-tauri/icons/tray.png` at 44×44, in black on transparent, and macOS colors it for the menu bar.
-- Updates (`src-tauri/src/updates.rs`) are looked for at launch and every 3 hours, and only offered once downloaded with the right signature. Dev builds never check. macOS lets Jot replace itself in Applications without Apple signing. The release workflow's update steps haven't run on GitHub yet.
+- Updates (`src-tauri/src/updates.rs`) are looked for at launch and every 3 hours, and only offered once downloaded with the right signature. Dev builds never check. macOS lets Jot replace itself in Applications without Apple signing.
 - The version is only in `package.json`. `tauri.conf.json` points to it, and the one in `Cargo.toml` isn't used.
 - Releases are ad-hoc signed and not notarized (Connor chose not to pay for an Apple Developer account), so macOS blocks the first launch. [DOWNLOAD.md](DOWNLOAD.md) has the steps for people installing it.
 

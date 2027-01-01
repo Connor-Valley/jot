@@ -22,6 +22,17 @@ Jot now opens normally from then on. The wording can differ a little between mac
 
 ## Update to a new version
 
+Jot looks for new versions by itself. When one is ready, **Update ready** shows at the bottom of the sidebar:
+
+1. Click **Update ready** to see what's new.
+2. Click **Install and restart**. Jot closes, updates and opens again.
+
+To look for a new version yourself, open Settings with `Cmd+,` and click **Check for updates**.
+
+### If you have 0.3.0 or older
+
+Those versions can't update themselves, so install the new one by hand this once:
+
 1. Quit Jot with `Cmd+Q`. Closing the window isn't enough.
 2. Download the new version and drag it to Applications the same way, then choose **Replace**.
 3. Open Jot. Your Mac will probably ask you to allow it again, with the same steps as above.
