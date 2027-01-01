@@ -7,7 +7,7 @@ Only push a version tag once Connor has read the notes and said to release it.
 ## Steps
 
 1. Update the [README](../README.md) for what's new or changed since the last release: features, shortcuts, "Good to know" and "What's next". Retake the screenshots in `docs/images` (the main window and quick capture, each in light and dark) with made-up sample data, never real notes.
-2. Write the release notes in `docs/releases`, in a file named after the tag, such as `v0.1.1.md`. They're published exactly as written, so include the install steps at the end, like the earlier ones. The build stops if the file is missing.
+2. Write the release notes in `docs/releases`, in a file named after the tag, such as `v0.1.1.md`. They're published exactly as written, so include the install steps at the end under `## Install or update`, like the earlier ones. Jot shows everything above that heading in its update window. The build stops if the file is missing.
 3. Commit everything, then pick the new version. This updates `package.json`, commits it and makes the tag:
 
    ```bash
@@ -31,5 +31,11 @@ The link to share is always <https://github.com/Connor-Valley/jot/releases/lates
 - The version lives only in `package.json`. The app reads it from there, and the build stops if the tag doesn't match.
 - If a build fails, no release is made. Fix the problem and release the next version up.
 - The app isn't notarized, because that needs a paid Apple Developer account. That's why macOS blocks it the first time.
-- Jot doesn't update itself. People download each new version from the Releases page.
+- From the first version with the updater, Jot finds new releases by itself and offers to install them. People on 0.3.0 or older have to download that version by hand once.
+
+## The signing key
+
+Jot only installs updates signed with Connor's key. Its public half is in `tauri.conf.json`. The private half is at `~/.tauri/jot.key`, and GitHub has it and its password as the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+
+Keep a copy of the key and its password somewhere safe, such as a password manager. Without them, no installed Jot can update itself again, and everyone has to reinstall by hand. Never commit the key or share it: whoever has it can sign updates that Jot would install.
 - Notes stay on each person's Mac and are never part of a release. A database change must always be a new migration, because people have notes from older versions.

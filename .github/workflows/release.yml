@@ -59,8 +59,20 @@ jobs:
         run: cargo test --locked
         working-directory: src-tauri
 
-      - name: Build the app and disk image
-        run: pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+      # The signed archive is what installed copies of Jot update from.
+      - name: Build the app, disk image and update
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: >
+          pnpm tauri build --target universal-apple-darwin --bundles app,dmg
+          --config '{"bundle":{"createUpdaterArtifacts":true}}'
+
+      - name: Describe the update and check its key
+        run: >
+          node scripts/update-manifest.mjs "$TAG"
+          src-tauri/target/universal-apple-darwin/release/bundle/macos/Jot.app.tar.gz
+          src-tauri/tauri.conf.json latest.json
 
       - name: Check the signature and that both kinds of Mac are covered
         run: |
@@ -73,11 +85,13 @@ jobs:
           test "$(defaults read "$app/Contents/Info" CFBundleShortVersionString)" = "${TAG#v}"
           hdiutil detach "$RUNNER_TEMP/jot"
 
-      # The release stays hidden until the disk image is attached.
+      # The release stays hidden until everything is attached.
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Jot $TAG" --notes-file "docs/releases/$TAG.md" \
-            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg \
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Jot.app.tar.gz \
+            latest.json
