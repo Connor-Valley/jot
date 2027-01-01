@@ -24,7 +24,7 @@
 - [x] The page itself no longer scrolls, and finished items are crossed off with when they were finished. Tried and approved by Connor on 2026-12-30
 - [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31
 - [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31
-- [ ] Everyday fixes: window dragging, quick capture on its own, calmer notes, the cursor and checkboxes in notes, "Completed today" folds, Monday, the day a PR was opened. Built 2027-01-01. Connor tried and liked the popup, dragging, spacing, cursor and checkboxes; the calendar for the PR date still has to be tried
+- [x] Everyday fixes: window dragging, quick capture on its own, calmer notes, the cursor and checkboxes in notes, "Completed today" folds, Monday, the day a PR was opened. Tried and approved by Connor on 2027-01-01
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
@@ -111,6 +111,7 @@
 ## Later ideas
 
 - Color schemes to pick from, with an app icon that matches. After the core features are done.
+- A calendar that matches the app's look, from a good library, instead of the Mac's own date picker (Connor's idea).
 
 ## Open decisions
 
