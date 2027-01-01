@@ -25,6 +25,7 @@
 - [x] Redesign 5. Profiles: switcher, picker in quick capture, digest line for other profiles, and Settings at the full width (tag `redesign-5`). Tried and approved by Connor on 2026-12-31
 - [x] A finished item no longer shows "Waiting on". Tried and approved by Connor on 2026-12-31
 - [x] Everyday fixes: window dragging, quick capture on its own, calmer notes, the cursor and checkboxes in notes, "Completed today" folds, Monday, the day a PR was opened. Tried and approved by Connor on 2027-01-01
+- [ ] Self-updating: Jot downloads a new version and offers "Update ready" by the settings icon. Built, but off until `plugins.updater` is in the Tauri config. Next: Connor tries it with a test app, then the real signing key and the release workflow
 - [ ] 6. Links between items, search (tags dropped for now)
 - [ ] 7. Polish
 
@@ -105,6 +106,7 @@
 - The `items` table has every field in the spec except tags. Item links and full-text search get their own migration in milestone 6.
 - The app icon's source is `src-tauri/app-icon.svg`; its four colors are at the top of the file. To change it, export it to `src-tauri/app-icon.png` (1024×1024, transparent) and run `pnpm tauri icon src-tauri/app-icon.png`, then delete the generated `android` and `ios` folders.
 - The menu bar icon's source is `src-tauri/tray-icon.svg` (a slit-eyed cat with shoulders, picked by Connor). To change it, export it to `src-tauri/icons/tray.png` at 44×44, in black on transparent, and macOS colors it for the menu bar.
+- Updates (`src-tauri/src/updates.rs`) are looked for at launch and every 3 hours, and only offered once downloaded with the right signature. Dev builds never check. Not tested yet: whether macOS lets an app without Apple signing replace itself in Applications.
 - The version is only in `package.json`. `tauri.conf.json` points to it, and the one in `Cargo.toml` isn't used.
 - Releases are ad-hoc signed and not notarized (Connor chose not to pay for an Apple Developer account), so macOS blocks the first launch. [DOWNLOAD.md](DOWNLOAD.md) has the steps for people installing it.
 
